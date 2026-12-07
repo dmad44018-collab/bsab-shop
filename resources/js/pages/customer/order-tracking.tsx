@@ -13,6 +13,7 @@ import {
     Clipboard,
     FileText,
     Leaf,
+    LocateFixed,
     MapPin,
     Package,
     Star,
@@ -21,6 +22,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 type MapPoint = { latitude: number; longitude: number; label: string };
+type LogisticsLocation = { latitude?: number | null; longitude?: number | null; updated_at?: string | null };
 type GeocodingResult = { lat: string; lon: string; display_name: string };
 
 type OrderItem = {
@@ -163,6 +165,7 @@ type CustomerOrder = {
     };
     items?: OrderItem[];
     delivery_tracking?: {
+        id?: number;
         status: string;
         assigned_at?: string | null;
         started_at?: string | null;
@@ -427,20 +430,64 @@ function TrackingReferenceCard({ order }: { order: CustomerOrder }) {
     );
 }
 
+function mapTooltip(text: string): HTMLSpanElement {
+    const label = document.createElement('span');
+    label.textContent = text;
+    return label;
+}
+
 function DeliveryRouteMap({ order }: { order: CustomerOrder }) {
-    const status = trackingStatus(order);
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
+    const mapRef = useRef<L.Map | null>(null);
+    const logisticsMarkerRef = useRef<L.Marker | null>(null);
     const [routeMessage, setRouteMessage] = useState('Locating the seller and delivery address…');
     const [routeSummary, setRouteSummary] = useState('');
+    const [logisticsLocation, setLogisticsLocation] = useState<LogisticsLocation | null>(null);
+    const [locationError, setLocationError] = useState('');
+    const [mapReady, setMapReady] = useState(false);
     const address = order.shipping_address;
     const seller = order.items?.find((item) => item.shop)?.shop;
     const sellerLocation = seller?.tracking_location;
+    const deliveryId = order.delivery_tracking?.id;
+
+    useEffect(() => {
+        if (!deliveryId) {
+            setLogisticsLocation(null);
+            return;
+        }
+
+        let cancelled = false;
+        const pollLocation = async () => {
+            try {
+                const { data } = await api.get<LogisticsLocation>(`/deliveries/${deliveryId}/location`);
+                if (!cancelled) {
+                    setLogisticsLocation(
+                        data.latitude != null && data.longitude != null &&
+                            Number.isFinite(Number(data.latitude)) && Number.isFinite(Number(data.longitude))
+                            ? data
+                            : null,
+                    );
+                    setLocationError('');
+                }
+            } catch {
+                if (!cancelled) setLocationError('Live logistics location could not be refreshed.');
+            }
+        };
+
+        void pollLocation();
+        const interval = window.setInterval(pollLocation, 10000);
+        return () => {
+            cancelled = true;
+            window.clearInterval(interval);
+        };
+    }, [deliveryId]);
 
     useEffect(() => {
         if (!mapContainerRef.current) return;
 
         let cancelled = false;
         let map: L.Map | null = null;
+        setMapReady(false);
         setRouteMessage('Locating the seller and delivery address…');
         setRouteSummary('');
 
@@ -493,6 +540,7 @@ function DeliveryRouteMap({ order }: { order: CustomerOrder }) {
                 }
 
                 map = L.map(mapContainerRef.current!, { scrollWheelZoom: false, zoomControl: true });
+                mapRef.current = map;
                 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
                     maxZoom: 19,
@@ -500,20 +548,19 @@ function DeliveryRouteMap({ order }: { order: CustomerOrder }) {
 
                 const sellerLatLng: L.LatLngExpression = [sellerPoint.latitude, sellerPoint.longitude];
                 const destinationLatLng: L.LatLngExpression = [destinationPoint.latitude, destinationPoint.longitude];
-                L.circleMarker(sellerLatLng, {
-                    radius: 8,
-                    color: '#ffffff',
-                    weight: 3,
-                    fillColor: '#168b43',
-                    fillOpacity: 1,
-                }).addTo(map).bindTooltip(seller?.name || 'Seller');
-                L.circleMarker(destinationLatLng, {
-                    radius: 8,
-                    color: '#ffffff',
-                    weight: 3,
-                    fillColor: '#dc5b46',
-                    fillOpacity: 1,
-                }).addTo(map).bindTooltip('Delivery address');
+                const markerIcon = (letter: string, color: string) => L.divIcon({
+                    className: '',
+                    html: `<span style="display:grid;place-items:center;width:36px;height:36px;border:3px solid white;border-radius:50%;background:${color};color:white;font-size:15px;font-weight:700;box-shadow:0 2px 8px #0004">${letter}</span>`,
+                    iconSize: [36, 36],
+                    iconAnchor: [18, 18],
+                });
+                L.marker(sellerLatLng, { icon: markerIcon('S', '#218a47') })
+                    .addTo(map)
+                    .bindTooltip(mapTooltip(`Seller · ${seller?.name || sellerPoint.label || 'Seller'}`));
+                L.marker(destinationLatLng, { icon: markerIcon('C', '#df3737') })
+                    .addTo(map)
+                    .bindTooltip(mapTooltip(`Customer · ${destinationPoint.label || 'Delivery address'}`));
+                setMapReady(true);
 
                 const routeUrl = `https://router.project-osrm.org/route/v1/driving/${sellerPoint.longitude},${sellerPoint.latitude};${destinationPoint.longitude},${destinationPoint.latitude}?overview=full&geometries=geojson&steps=false`;
                 try {
@@ -532,6 +579,7 @@ function DeliveryRouteMap({ order }: { order: CustomerOrder }) {
                     map.fitBounds(L.latLngBounds(routeCoordinates), { padding: [36, 36], maxZoom: 15 });
                     setRouteMessage('Road route between the seller and delivery address');
                 } catch {
+                    if (cancelled) return;
                     map.fitBounds(L.latLngBounds([sellerLatLng, destinationLatLng]), { padding: [36, 36], maxZoom: 15 });
                     setRouteMessage('Real seller and delivery locations shown; road directions are currently unavailable.');
                 }
@@ -546,19 +594,73 @@ function DeliveryRouteMap({ order }: { order: CustomerOrder }) {
         return () => {
             cancelled = true;
             map?.remove();
+            mapRef.current = null;
+            logisticsMarkerRef.current = null;
         };
     }, [address, seller?.name, sellerLocation]);
 
+    useEffect(() => {
+        const latitude = Number(logisticsLocation?.latitude);
+        const longitude = Number(logisticsLocation?.longitude);
+        if (!mapReady || !mapRef.current || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+            latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            logisticsMarkerRef.current?.remove();
+            logisticsMarkerRef.current = null;
+            return;
+        }
+
+        const position: L.LatLngTuple = [latitude, longitude];
+        const icon = L.divIcon({
+            className: '',
+            html: '<span style="display:grid;place-items:center;width:36px;height:36px;border:3px solid white;border-radius:50%;background:#1688e8;color:white;font-size:15px;font-weight:700;box-shadow:0 2px 8px #0004">L</span>',
+            iconSize: [36, 36],
+            iconAnchor: [18, 18],
+        });
+        if (!logisticsMarkerRef.current) {
+            logisticsMarkerRef.current = L.marker(position, { icon }).addTo(mapRef.current);
+        } else {
+            logisticsMarkerRef.current.setLatLng(position);
+        }
+        logisticsMarkerRef.current.bindTooltip(mapTooltip(`Logistics · ${order.delivery_tracking?.rider?.name || 'Delivery partner'}`));
+    }, [logisticsLocation, mapReady, order.delivery_tracking?.rider?.name]);
+
+    function locateCurrentPosition() {
+        if (!navigator.geolocation) {
+            setLocationError('This device does not support location access.');
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            ({ coords }) => mapRef.current?.setView([coords.latitude, coords.longitude], 16),
+            () => setLocationError('Allow location access to center the map on your current position.'),
+            { enableHighAccuracy: true, timeout: 12000 },
+        );
+    }
+
     return (
         <section className="tracking-route-panel" aria-label="Delivery route overview">
+            <header className="tracking-route-header">
+                <h3><MapPin size={17} /> Live Delivery Map</h3>
+                <span>{routeMessage}</span>
+            </header>
             <div className="tracking-route-map">
-                <div ref={mapContainerRef} className="tracking-real-map" aria-label="OpenStreetMap showing the seller location, delivery address, and driving route" />
-                <div className="tracking-route-status">
-                    <span className="tracking-route-status-icon"><Truck size={15} /></span>
-                    <span><strong>{statusLabel(status)}</strong><small>{routeSummary || 'Delivery route'}</small></span>
+                <div ref={mapContainerRef} className="tracking-real-map" aria-label="OpenStreetMap showing the seller, logistics partner, customer, and driving route" />
+                <button type="button" onClick={locateCurrentPosition} aria-label="Center map on current location" title="My location" className="tracking-route-locate">
+                    <LocateFixed size={18} />
+                </button>
+                <div className="tracking-route-legend" aria-label="Map legend">
+                    <span><i className="tracking-route-rider-dot" /> Logistics</span>
+                    <span><i className="tracking-route-seller-dot" /> Seller</span>
+                    <span><i className="tracking-route-customer-dot" /> Customer</span>
                 </div>
             </div>
-            <p className="tracking-route-note">{routeMessage}. Live rider location is not available.</p>
+            <footer className="tracking-route-footer">
+                <span>{routeSummary ? `Driving route · ${routeSummary}` : routeMessage}</span>
+                <span>
+                    {locationError || (logisticsLocation?.updated_at
+                        ? `Last logistics update ${new Date(logisticsLocation.updated_at).toLocaleTimeString()}`
+                        : 'Waiting for logistics’ first GPS update')}
+                </span>
+            </footer>
         </section>
     );
 }
@@ -642,23 +744,22 @@ export default function CustomerOrderTracking() {
                     .tracking-layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,.9fr);align-items:start;gap:18px}
                     .tracking-main,.tracking-sidebar{display:grid;min-width:0;gap:16px}
                     .tracking-panel{min-width:0;border:1px solid #dcefe5;border-radius:20px;background:#fff;padding:20px;box-shadow:0 8px 25px #20785b0d}
-                    .tracking-route-panel{width:100%;max-width:440px;margin:0 auto 2px;overflow:hidden;border:1px solid #dcefe5;border-radius:19px;background:#fff;box-shadow:0 8px 25px #20785b0d}
-                    .tracking-route-map{position:relative;min-height:230px;aspect-ratio:1/1;overflow:hidden;background:#f3f8f5}
+                    .tracking-route-panel{width:100%;margin:0 0 2px;overflow:hidden;border:1px solid #dcebe0;border-radius:12px;background:#fff;box-shadow:0 1px 3px #0000000d}
+                    .tracking-route-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f0fbf2;padding:12px 16px}
+                    .tracking-route-header h3{display:flex;align-items:center;gap:8px;margin:0;color:#203e2c;font-size:14px;font-weight:700}
+                    .tracking-route-header h3 svg{color:#208c49}
+                    .tracking-route-header>span{color:#718176;font-size:11px;font-weight:500}
+                    .tracking-route-map{position:relative;height:280px;overflow:hidden;background:#f3f8f5}
                     .tracking-real-map{position:absolute;inset:0;z-index:0}
-                    .tracking-route-status{position:absolute;z-index:500;top:12px;left:12px;display:flex;align-items:center;gap:8px;border:1px solid #e3eee7;border-radius:14px;background:#ffffffed;padding:7px 10px;color:#167846;box-shadow:0 3px 12px #164c2b14}
-                    .tracking-route-status-icon{display:grid;width:27px;height:27px;place-items:center;border-radius:50%;background:#e2f5e8}
-                    .tracking-route-status strong,.tracking-route-status small{display:block}
-                    .tracking-route-status strong{font-size:10px;font-weight:850}
-                    .tracking-route-status small{margin-top:2px;color:#72938b;font-size:9px}
-                    .tracking-route-marker{position:absolute;display:flex;align-items:center;gap:5px}
-                    .tracking-route-marker>span{display:grid;width:28px;height:28px;place-items:center;border:2px solid #fff;border-radius:50%;background:#168b43;color:white;box-shadow:0 3px 9px #145b5233}
-                    .tracking-route-marker strong{border-radius:8px;background:#ffffffed;padding:4px 6px;color:#173b2a;font-size:8px;box-shadow:0 2px 8px #164c2b14}
-                    .tracking-route-seller{top:61%;left:17%}
-                    .tracking-route-destination{top:31%;right:7%;flex-direction:column;gap:1px}
-                    .tracking-route-destination>span{width:31px;height:31px;border-radius:50% 50% 50% 2px;transform:rotate(-45deg)}
-                    .tracking-route-destination>span svg{transform:rotate(45deg)}
-                    .tracking-route-locate{position:absolute;right:11px;bottom:11px;display:grid;width:30px;height:30px;place-items:center;border:1px solid #e0ebe5;border-radius:50%;background:#ffffffed;color:#168b43}
-                    .tracking-route-note{margin:0;padding:8px 12px;color:#78988f;font-size:9px;line-height:1.4}
+                    .tracking-route-locate{position:absolute;top:12px;right:12px;z-index:500;display:grid;width:40px;height:40px;place-items:center;border:1px solid #d8e3da;border-radius:9px;background:#fff;color:#315d3d;box-shadow:0 2px 8px #0002}
+                    .tracking-route-locate:hover{background:#f1f8f2}
+                    .tracking-route-legend{position:absolute;bottom:12px;left:12px;z-index:500;display:flex;flex-wrap:wrap;gap:12px;border:1px solid #dfe8e1;border-radius:9px;background:#fffffff2;padding:8px 12px;color:#47584d;font-size:10px;font-weight:600;box-shadow:0 2px 8px #0002}
+                    .tracking-route-legend span{display:flex;align-items:center;gap:6px}
+                    .tracking-route-legend i{width:10px;height:10px;border-radius:50%}
+                    .tracking-route-rider-dot{background:#1688e8}
+                    .tracking-route-seller-dot{background:#218a47}
+                    .tracking-route-customer-dot{background:#df3737}
+                    .tracking-route-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #edf2ee;padding:10px 16px;color:#839187;font-size:10px}
                     .tracking-panel-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
                     .tracking-panel-heading h2{margin:0;color:#145b52;font-size:16px;font-weight:800}
                     .tracking-panel-heading p{margin:3px 0 0;color:#78988f;font-size:12px}
@@ -733,6 +834,7 @@ export default function CustomerOrderTracking() {
                     .tracking-summary-list .tracking-status{padding:5px 9px;font-size:10px}
                     .tracking-error-panel{border-color:#f0c9c1;background:#fff5f2;color:#a94435}
                     .tracking-page button:focus-visible,.tracking-page a:focus-visible{outline:3px solid #54c58b;outline-offset:3px}
+                    @media(min-width:640px){.tracking-route-map{height:360px}}
                     @media(min-width:1000px){
                         .tracking-timeline-list{flex-direction:row}
                         .tracking-stage{display:flex;flex:1;flex-direction:column;gap:10px;min-height:0;padding-right:8px}
@@ -764,8 +866,11 @@ export default function CustomerOrderTracking() {
                         .tracking-main,.tracking-sidebar{gap:13px}
                         .tracking-sidebar{grid-template-columns:minmax(0,1fr)}
                         .tracking-panel{border-radius:18px;padding:15px}
-                        .tracking-route-panel{max-width:360px;border-radius:17px}
-                        .tracking-route-map{min-height:220px}
+                        .tracking-route-header{align-items:flex-start;flex-direction:column}
+                        .tracking-route-header>span{line-height:1.4}
+                        .tracking-route-legend{gap:9px;padding:7px 9px;font-size:9px}
+                        .tracking-route-panel{border-radius:12px}
+                        .tracking-route-map{height:280px}
                         .tracking-order-head{align-items:flex-start;flex-direction:column;gap:12px}
                         .tracking-order-number{font-size:19px}
                         .tracking-timeline-list{flex-direction:column}

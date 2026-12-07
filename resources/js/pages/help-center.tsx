@@ -10,7 +10,6 @@ import {
     ChevronRight,
     CircleHelp,
     CreditCard,
-    Headphones,
     Leaf,
     Mail,
     MessageCircle,
@@ -179,6 +178,15 @@ function BotanicalAccent() {
     );
 }
 
+function ChatbotAvatar({ size = 'size-10' }: { size?: 'size-10' | 'size-12' }) {
+    return (
+        <span className={`relative flex ${size} shrink-0 items-center justify-center rounded-full border border-[#a1e9aa] bg-white p-0.5 shadow-sm`}>
+            <img src="/images/chat.gif" alt="" className="size-full rounded-full object-contain" />
+            <span className="absolute right-0 bottom-0 size-3.5 rounded-full border-2 border-white bg-[#19bc52]" />
+        </span>
+    );
+}
+
 function ChatPanel({ email, onClose, initialQuestion = '' }: { email: string | null; onClose: () => void; initialQuestion?: string }) {
     const page = usePage<SharedData>();
     const authenticated = Boolean(page.props.auth?.user?.id);
@@ -317,21 +325,15 @@ function ChatPanel({ email, onClose, initialQuestion = '' }: { email: string | n
     return (
         <section
             aria-label="BSAB-SHOP Support chat"
-            className="fixed right-0 bottom-0 z-50 flex h-[min(78dvh,680px)] max-h-[calc(100dvh-env(safe-area-inset-top))] w-full flex-col overflow-hidden rounded-t-[26px] border border-[#dcebe1] bg-white shadow-[0_18px_70px_rgba(18,75,44,.22)] sm:right-6 sm:bottom-6 sm:h-[min(680px,calc(100dvh-3rem))] sm:w-97.5 sm:rounded-[26px]"
+            className="fixed right-0 bottom-0 z-50 flex h-[min(78dvh,680px)] max-h-[calc(100dvh-env(safe-area-inset-top))] w-full flex-col overflow-hidden rounded-t-[26px] border border-[#b8edc3] bg-white shadow-[0_18px_70px_rgba(18,75,44,.22)] sm:right-6 sm:bottom-6 sm:h-[min(680px,calc(100dvh-3rem))] sm:w-97.5 sm:rounded-[26px]"
         >
-            <div className="flex shrink-0 items-center gap-3 bg-[#f2faf5] px-4 py-3.5">
-                <span className="flex size-11 items-center justify-center rounded-full bg-[#d9f0e1] text-[#176c40]">
-                    <Headphones size={21} />
-                </span>
+            <div className="flex shrink-0 items-center gap-3 border-b border-[#b8edc3] bg-[linear-gradient(115deg,#ddffdf_0%,#f2fff4_54%,#e2ffe6_100%)] px-4 py-3.5">
+                <ChatbotAvatar size="size-12" />
                 <div className="min-w-0 flex-1">
-                    <h2 className="text-sm font-bold text-[#173b29]">BSAB-SHOP Support</h2>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#73877b]">
+                    <h2 className="text-base font-bold text-[#173b29] sm:text-lg">BSAB-SHOP Support</h2>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#536d5b]">
                         <span className={`size-1.5 rounded-full ${assistantOnline ? 'bg-[#36a567]' : 'bg-[#9baba0]'}`} />
-                        {assistantOnline === null
-                            ? 'Checking AI assistant…'
-                            : assistantOnline
-                              ? 'AI assistant online · no live agents'
-                              : 'AI assistant offline · no live agents'}
+                        {assistantOnline === null ? 'Checking AI assistant…' : assistantOnline ? 'AI assistant online ' : 'AI assistant offline '}
                     </p>
                 </div>
                 <button
@@ -344,33 +346,15 @@ function ChatPanel({ email, onClose, initialQuestion = '' }: { email: string | n
                 </button>
             </div>
 
-            <div ref={messageListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#fbfefc] px-4 py-4">
-                <div className="rounded-2xl border border-[#e6efe9] bg-white px-3.5 py-3 text-xs leading-5 text-[#597064]">
-                    <p className="font-semibold text-[#315c43]">BSAB-SHOP AI assistant</p>
-                    <p className="mt-1">
-                        {assistantOnline
-                            ? 'Ask a question and the AI assistant will do its best to help. It is not a human agent and cannot access your order or account.'
-                            : 'The AI assistant is unavailable right now, and no live agent is available.'}
-                        {email && (
-                            <>
-                                {' '}
-                                For direct support, email{' '}
-                                <a className="font-semibold text-[#17804b] underline underline-offset-2" href={`mailto:${email}`}>
-                                    {email}
-                                </a>
-                                .
-                            </>
-                        )}
-                    </p>
-                </div>
-
+            <div ref={messageListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-white px-4 py-4">
                 {loading && <p className="py-2 text-center text-xs text-[#789184]">Loading your previous messages…</p>}
                 {messages.map((message) => {
                     const isCustomer = message.sender_type === 'customer';
                     return (
-                        <div key={message.id} className={`flex ${isCustomer ? 'justify-end' : 'justify-start'}`}>
+                        <div key={message.id} className={`flex ${isCustomer ? 'justify-end' : 'items-end gap-2'}`}>
+                            {!isCustomer && <ChatbotAvatar />}
                             <div
-                                className={`max-w-[86%] rounded-2xl px-3.5 py-2.5 ${isCustomer ? 'rounded-br-md bg-[#128149] text-white' : 'rounded-bl-md bg-[#edf5ef] text-[#345b42]'}`}
+                                className={`rounded-2xl px-3.5 py-2.5 ${isCustomer ? 'max-w-[86%] rounded-br-md bg-[#0e9d47] text-white' : 'max-w-[calc(100%-3rem)] rounded-bl-md bg-[linear-gradient(135deg,#e5ffe9,#effcf1)] text-[#345b42]'}`}
                             >
                                 {!isCustomer && <p className="mb-1 text-[10px] font-bold text-[#23804a]">BSAB-SHOP AI</p>}
                                 <p className="text-xs leading-5 wrap-break-word whitespace-pre-wrap">{message.body}</p>
@@ -404,7 +388,16 @@ function ChatPanel({ email, onClose, initialQuestion = '' }: { email: string | n
                         </div>
                     );
                 })}
-                {isPreparing && <p className="px-2 text-xs text-[#789184]">BSAB-SHOP AI is preparing an answer…</p>}
+                {isPreparing && (
+                    <div className="flex items-end gap-2" role="status" aria-label="BSAB-SHOP AI is preparing an answer">
+                        <ChatbotAvatar />
+                        <div className="flex h-10 items-center gap-1.5 rounded-full bg-[#e5ffe9] px-4">
+                            <span className="size-2 animate-bounce rounded-full bg-[#23a653]" />
+                            <span className="size-2 animate-bounce rounded-full bg-[#23a653] [animation-delay:120ms]" />
+                            <span className="size-2 animate-bounce rounded-full bg-[#23a653] [animation-delay:240ms]" />
+                        </div>
+                    </div>
+                )}
             </div>
 
             {error && (
@@ -778,8 +771,8 @@ export default function HelpCenter({ contactDetails }: { contactDetails: Contact
                     aria-label="Open BSAB-SHOP support chat"
                     className="fixed right-4 bottom-4 z-40 inline-flex min-h-14 items-center gap-2.5 rounded-full bg-[#13834a] px-4 text-white shadow-[0_8px_24px_rgba(16,112,60,.3)] transition hover:-translate-y-0.5 hover:bg-[#106d3d] sm:right-7 sm:bottom-7 sm:px-5"
                 >
-                    <span className="flex size-9 items-center justify-center rounded-full bg-white/15">
-                        <MessageCircle size={19} />
+                    <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/10">
+                        <img src="/images/Cute%20Robot%20Chatbot%20Sticker%20Collection.gif" alt="" className="size-full object-contain" />
                     </span>
                     <span className="pr-1 text-sm font-bold">Chat with us</span>
                 </button>

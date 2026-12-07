@@ -264,17 +264,20 @@ export default function ProductSearchExperience({
     query,
     categories,
     authenticated,
+    filtersOpen,
+    onCloseFilters,
     onCommitSearch,
 }: {
     query: string;
     categories: SearchCategory[];
     authenticated: boolean;
+    filtersOpen: boolean;
+    onCloseFilters: () => void;
     onCommitSearch: (query: string) => void;
 }) {
     const debouncedQuery = useDebouncedValue(query);
     const [filters, setFilters] = useState<Filters>(emptyFilters);
     const [draft, setDraft] = useState<Filters>(emptyFilters);
-    const [filtersOpen, setFiltersOpen] = useState(true);
     const [localHistory, setLocalHistory] = useState<string[]>([]);
     const [notice, setNotice] = useState('');
     const queryClient = useQueryClient();
@@ -349,7 +352,7 @@ export default function ProductSearchExperience({
 
     function applyFilters() {
         setFilters(draft);
-        setFiltersOpen(false);
+        onCloseFilters();
     }
 
     function resetFilters() {
@@ -417,9 +420,6 @@ export default function ProductSearchExperience({
                 </div>
                 <div className="flex items-center gap-3">
                     <p className="m-0 text-xs text-[#708178]">{search.isFetching ? 'Updating…' : `${result?.products.total ?? 0} matching products`}</p>
-                    <button type="button" onClick={() => setFiltersOpen(!filtersOpen)} className="inline-flex items-center gap-2 rounded-xl border border-[#dcebe0] px-3 py-2 text-xs font-semibold text-[#315947] hover:bg-[#f6faf7]">
-                        <Filter size={14} /> Filters
-                    </button>
                 </div>
             </div>
 
@@ -429,8 +429,7 @@ export default function ProductSearchExperience({
                 <div className="rounded-2xl border border-[#e0ede4] bg-white p-10 text-center text-sm text-[#718377]">Searching published products…</div>
             ) : (
                 <div className={`grid items-start gap-4 ${filtersOpen ? 'lg:grid-cols-[250px_minmax(0,1fr)]' : 'grid-cols-1'}`}>
-                    {filtersOpen && (
-                        <aside className="space-y-4 rounded-2xl border border-[#e0ede4] bg-white p-4 shadow-[0_3px_12px_rgba(22,59,36,0.04)]">
+                        <aside id="smart-search-filter-panel" hidden={!filtersOpen} className="space-y-4 rounded-2xl border border-[#e0ede4] bg-white p-4 shadow-[0_3px_12px_rgba(22,59,36,0.04)]">
                             <div className="flex items-center justify-between">
                                 <h2 className="m-0 flex items-center gap-2 text-sm font-bold text-[#174c31]"><Filter size={16} /> Filter &amp; sort</h2>
                                 <button type="button" onClick={resetFilters} className="text-xs font-semibold text-[#277645] hover:underline">Reset</button>
@@ -457,7 +456,6 @@ export default function ProductSearchExperience({
                             {matchedCategory && <p className="m-0 text-[10px] text-[#829187]">Showing products in {matchedCategory.name}.</p>}
                             <button type="button" onClick={applyFilters} className="w-full rounded-xl bg-[#167a3a] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#11632f]">Apply filters</button>
                         </aside>
-                    )}
                     <div className="min-w-0">
                         {result?.trending_searches.length ? <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-[#f2f9f4] px-3 py-2 text-xs text-[#60766a]"><TrendingUp size={14} className="text-[#228248]" /><span className="font-bold text-[#315743]">Trending</span>{result.trending_searches.slice(0, 4).map((term) => <button key={term} type="button" onClick={() => chooseTerm(term)} className="underline decoration-[#bddcc5] underline-offset-2 hover:text-[#167a3a]">{term}</button>)}</div> : null}
                         {products.length ? (

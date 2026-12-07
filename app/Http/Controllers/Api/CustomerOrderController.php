@@ -66,6 +66,7 @@ class CustomerOrderController extends Controller
 
         $delivery = $order->delivery;
         $order->setAttribute('delivery_tracking', $delivery ? [
+            'id' => $delivery->id,
             'status' => $delivery->status,
             'assigned_at' => $delivery->assigned_at?->toIso8601String(),
             'started_at' => $delivery->started_at?->toIso8601String(),

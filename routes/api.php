@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminOrderController;
 use App\Http\Controllers\Api\AdminSellerController;
 use App\Http\Controllers\Api\CheckoutController;
 use App\Http\Controllers\Api\CustomerCartController;
+use App\Http\Controllers\Api\CustomerAddressController;
 use App\Http\Controllers\Api\CustomerLocationGeocodingController;
 use App\Http\Controllers\Api\CustomerOrderController;
 use App\Http\Controllers\Api\CustomerProductReviewController;
@@ -90,6 +91,8 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::middleware('role:customer')->prefix('customer')->group(function () {
+        Route::post('addresses', [CustomerAddressController::class, 'store']);
+        Route::patch('addresses/{address}', [CustomerAddressController::class, 'update']);
         Route::get('search-history', [ProductSearchController::class, 'history']);
         Route::post('search-history', [ProductSearchController::class, 'storeHistory'])->middleware('throttle:30,1');
         Route::delete('search-history', [ProductSearchController::class, 'clearHistory']);

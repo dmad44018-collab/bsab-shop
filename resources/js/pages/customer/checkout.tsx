@@ -1,4 +1,3 @@
-import { PortalLayout } from '@/components/portal-layout';
 import { api, checkoutCart, currentUser, getApiErrorMessage, prepareSanctum, removeCartItem, updateCartItem } from '@/lib/api';
 import { optimizeImage } from '@/lib/image-upload';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -21,7 +20,7 @@ type AddressForm = {
     longitude: number | null;
 };
 type AddressField = Exclude<keyof AddressForm, 'latitude' | 'longitude'>;
-type SavedAddress = AddressForm & { id?: number; is_default?: boolean };
+type SavedAddress = AddressForm & { id?: number; label?: string; is_default?: boolean };
 type CartItem = {
     id: number;
     quantity: number;
@@ -64,7 +63,6 @@ type CheckoutProps = {
     selectedItemIds?: number[];
     deliveryZones: DeliveryZone[];
     deliveryOptions: Record<DeliveryOption, boolean>;
-    siteSettings?: { brand_name?: string | null; logo_path?: string | null };
 };
 type CheckoutOrder = { id: number; order_number: string };
 
@@ -81,8 +79,6 @@ const emptyAddress: AddressForm = {
     latitude: null,
     longitude: null,
 };
-const stepLabels = ['Cart', 'Shipping', 'Payment', 'Review'];
-
 function normalizeBarangay(value: string | null | undefined) {
     return value?.trim().toLowerCase() ?? '';
 }
@@ -95,37 +91,6 @@ function availableStock(item: CartItem) {
     if (item.variant) return item.variant.is_active ? item.variant.stock_quantity : 0;
     const variants = item.product?.variants?.filter((variant) => variant.is_active) ?? [];
     return variants.length ? variants.reduce((sum, variant) => sum + variant.stock_quantity, 0) : (item.product?.stock_quantity ?? 0);
-}
-
-function ProgressStepper({ step }: { step: CheckoutStep }) {
-    const activeIndex = step === 'cart' ? 0 : step === 'shipping' ? 1 : step === 'payment' ? 2 : 3;
-
-    return (
-        <div className="mx-auto mt-4 flex w-full max-w-180 items-center justify-between gap-2 overflow-hidden rounded-full bg-white/80 px-3 py-2 shadow-[0_8px_30px_rgba(22,59,36,0.04)] sm:px-4">
-            {stepLabels.map((label, index) => {
-                const isComplete = index < activeIndex;
-                const isActive = index === activeIndex;
-                const circleClass = isComplete
-                    ? 'bg-[#1f7a42] text-white'
-                    : isActive
-                      ? 'bg-[#1f7a42] text-white'
-                      : 'bg-[#f7faf7] text-[#7e8d87]';
-                return (
-                    <div key={label} className="flex min-w-0 flex-1 items-center gap-2">
-                        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${circleClass}`}>
-                            {isComplete ? <Check size={14} /> : index + 1}
-                        </div>
-                        <span
-                            className={`hidden truncate text-[10px] font-semibold sm:inline ${isActive ? 'text-[#163b24]' : isComplete ? 'text-[#2c7a3b]' : 'text-[#7e8d87]'}`}
-                        >
-                            {label}
-                        </span>
-                        {index < stepLabels.length - 1 && <div className="hidden h-px flex-1 bg-[#dfeee5] sm:block" />}
-                    </div>
-                );
-            })}
-        </div>
-    );
 }
 
 function OrderSummary({
@@ -215,7 +180,7 @@ function OrderSummary({
                     <span>{formatPrice(subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                    <span>Local delivery fee</span>
+                    <span>Shipping fee</span>
                     <span>{shippingLabel}</span>
                 </div>
                 <label className="block text-xs font-semibold text-[#315843]">
@@ -279,14 +244,14 @@ function OrderSummary({
                 </div>
             </div>
 
-            {(step === 'cart' || step === 'shipping' || step === 'payment' || step === 'review') && (
+            {(step === 'cart' || step === 'shipping' || step === 'review') && (
                 <button
                     type="button"
                     disabled={disabled || isSubmitting}
                     onClick={onPlaceOrder}
                     className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1f7a42] px-4 py-3.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(31,122,66,0.25)] transition hover:bg-[#163b24] disabled:opacity-50"
                 >
-                    {step === 'cart' ? 'Proceed to Shipping' : step === 'shipping' ? 'Continue' : step === 'payment' ? 'Continue' : 'Place Order'}
+                    {step === 'cart' ? 'Proceed to Shipping' : step === 'shipping' ? 'Continue to Review' : 'Place Order'}
                     <ArrowRight size={16} />
                 </button>
             )}
@@ -295,13 +260,7 @@ function OrderSummary({
 }
 
 export default function CustomerCheckout() {
-    const { selectedItemIds: initialSelectedItemIds = [], deliveryZones, deliveryOptions, siteSettings = {} } = usePage<CheckoutProps>().props;
-    const brandName = siteSettings.brand_name || 'BSAB-Shop';
-    const logoPath = siteSettings.logo_path
-        ? siteSettings.logo_path.startsWith('http') || siteSettings.logo_path.startsWith('/')
-            ? siteSettings.logo_path
-            : `/storage/${siteSettings.logo_path}`
-        : null;
+    const { selectedItemIds: initialSelectedItemIds = [], deliveryZones, deliveryOptions } = usePage<CheckoutProps>().props;
     const queryClient = useQueryClient();
     const { data, isLoading } = useQuery<CartData>({
         queryKey: ['cart'],
@@ -315,6 +274,8 @@ export default function CustomerCheckout() {
     const [address, setAddress] = useState<AddressForm>(emptyAddress);
     const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
     const [editingNewAddress, setEditingNewAddress] = useState(false);
+    const [editingAddressId, setEditingAddressId] = useState<number | null>(null);
+    const [addressSaving, setAddressSaving] = useState(false);
     const [cartItemBusy, setCartItemBusy] = useState<number | null>(null);
     const [deliveryOption, setDeliveryOption] = useState<DeliveryOption>(() => {
         return (['local_delivery', 'seller_delivery', 'pickup'] as const).find((option) => deliveryOptions[option]) ?? 'local_delivery';
@@ -345,6 +306,9 @@ export default function CustomerCheckout() {
                 ).values(),
             ),
         [selectedItems],
+    );
+    const gcashAvailable = gcashShops.length > 0 && gcashShops.every(
+        (shop) => shop.gcash_enabled && shop.gcash_account_name && shop.gcash_mobile_number && shop.gcash_qr_code_url,
     );
     const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.price_snapshot) * item.quantity, 0);
     const addressBarangay = normalizeBarangay(address.barangay);
@@ -413,6 +377,10 @@ export default function CustomerCheckout() {
         setGcashNumber(shop?.gcash_mobile_number || '');
         setGcashName(shop?.gcash_account_name || '');
     }, [selectedItems]);
+
+    useEffect(() => {
+        if (selectedItems.length > 0 && !gcashAvailable) setPaymentMethod('cod');
+    }, [gcashAvailable, selectedItems.length]);
 
     async function submitOrder() {
         if (busy) return;
@@ -511,6 +479,47 @@ export default function CustomerCheckout() {
             if (deliveryMethod) setDeliveryOption(deliveryMethod);
         }
         setNotice('');
+    }
+
+    async function saveAddress() {
+        if (addressSaving) return;
+        if ([address.full_name, address.phone, address.line1, address.barangay, address.postal_code].some((value) => !value.trim())) {
+            setNotice('Enter the recipient name, phone, street, barangay, and postal code before saving this address.');
+            return;
+        }
+
+        setAddressSaving(true);
+        setNotice('');
+        try {
+            await prepareSanctum();
+            const payload = {
+                label: 'Home',
+                full_name: address.full_name,
+                phone: address.phone,
+                line1: [address.house_number, address.line1].filter(Boolean).join(', '),
+                barangay: address.barangay,
+                city: 'Hinoba-an',
+                province: 'Negros Occidental',
+                postal_code: address.postal_code,
+                latitude: address.latitude,
+                longitude: address.longitude,
+            };
+            const response = editingAddressId
+                ? await api.patch(`/customer/addresses/${editingAddressId}`, payload)
+                : await api.post('/customer/addresses', payload);
+            const savedAddress = response.data.address as SavedAddress;
+            setSavedAddresses((current) => {
+                const next = current.filter((saved) => saved.id !== savedAddress.id);
+                return [...next, { ...emptyAddress, ...savedAddress }];
+            });
+            setAddress({ ...emptyAddress, ...savedAddress, house_number: '', delivery_instructions: address.delivery_instructions });
+            setEditingNewAddress(false);
+            setEditingAddressId(null);
+        } catch (error: unknown) {
+            setNotice(getApiErrorMessage(error, 'Unable to save this address.'));
+        } finally {
+            setAddressSaving(false);
+        }
     }
 
     function continueDesktopFlow() {
@@ -619,10 +628,6 @@ export default function CustomerCheckout() {
                 setNotice('Please choose an available delivery option.');
                 return;
             }
-            if (deliveryOption !== 'pickup' && !selectedZone) {
-                setNotice('Select a valid delivery area or choose pickup to continue.');
-                return;
-            }
             setStep('shipping');
             return;
         }
@@ -645,13 +650,12 @@ export default function CustomerCheckout() {
                 );
                 return;
             }
-            setStep('payment');
-            return;
-        }
-
-        if (step === 'payment') {
-            if (paymentMethod === 'gcash' && (!gcashNumber.trim() || !gcashName.trim() || !gcashReceipt)) {
-                setNotice('Enter your GCash details and upload your payment proof before continuing.');
+            if (selectedItems.some((item) => item.quantity > availableStock(item))) {
+                setNotice('One or more selected products no longer have enough stock. Update your cart before continuing.');
+                return;
+            }
+            if (paymentMethod === 'gcash' && (!gcashAvailable || !gcashReceipt)) {
+                setNotice('GCash is unavailable for one or more selected sellers, or the payment receipt is missing. Choose Cash on Delivery or upload your receipt.');
                 return;
             }
             setStep('review');
@@ -745,7 +749,7 @@ export default function CustomerCheckout() {
                 { key: 'phone', label: 'Phone number' },
                 { key: 'house_number', label: 'House / building number', optional: true },
                 { key: 'line1', label: 'Street / sitio' },
-                { key: 'postal_code', label: 'Postal code', optional: true },
+                { key: 'postal_code', label: 'Postal code' },
                 { key: 'delivery_instructions', label: 'Delivery instructions', optional: true },
             ];
 
@@ -1070,14 +1074,13 @@ export default function CustomerCheckout() {
         if (step === 'cart') {
             return (
                 <div className="space-y-5">
-                    <div className="flex items-center justify-between">
-                        <h2 className="font-display text-2xl font-bold text-[#163b24]">
-                            Your Items <span className="text-[#647568]">({selectedItemCount})</span>
-                        </h2>
+                    <div>
+                        <h1 className="font-display text-2xl font-bold text-[#163b24]">Your Cart</h1>
+                        <p className="mt-1 text-sm text-[#647568]">{selectedItemCount} selected item{selectedItemCount === 1 ? '' : 's'}</p>
                     </div>
 
                     <div className="space-y-4">
-                        {selectedItems.map((item) => {
+                        {items.map((item) => {
                             const image = item.product?.images?.find((img) => img.is_primary) || item.product?.images?.[0];
                             const imgSrc = image
                                 ? image.path.startsWith('http') || image.path.startsWith('/')
@@ -1086,12 +1089,22 @@ export default function CustomerCheckout() {
                                 : null;
                             const variantName = item.variant?.name || [item.product?.color, item.product?.size].filter(Boolean).join(' / ');
                             const itemBusy = cartItemBusy === item.id;
+                            const isSelected = selectedItemIds.includes(item.id);
 
                             return (
                                 <div
                                     key={item.id}
-                                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#dfeee5] bg-white p-3 shadow-[0_8px_22px_rgba(22,59,36,0.04)] sm:flex-nowrap sm:p-4"
+                                    className={`flex flex-wrap items-center gap-3 rounded-2xl border bg-white p-3 shadow-[0_8px_22px_rgba(22,59,36,0.04)] sm:flex-nowrap sm:p-4 ${isSelected ? 'border-[#a8d7b4]' : 'border-[#dfeee5]'}`}
                                 >
+                                    <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={(event) => setSelectedItemIds((current) =>
+                                            event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id),
+                                        )}
+                                        aria-label={`Select ${item.product?.name || 'product'} for checkout`}
+                                        className="h-4 w-4 shrink-0 accent-[#167a3a]"
+                                    />
                                     <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#eefaf1] sm:h-20 sm:w-20">
                                         {imgSrc ? (
                                             <img src={imgSrc} alt={item.product?.name || 'Product'} className="h-full w-full object-cover" />
@@ -1101,6 +1114,7 @@ export default function CustomerCheckout() {
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-base font-bold text-[#163b24]">{item.product?.name || 'Product'}</p>
+                                        <p className="mt-1 truncate text-xs text-[#647568]">{item.product?.shop?.name || 'Marketplace item'}</p>
                                         {variantName && <p className="mt-1 truncate text-xs text-[#647568]">{variantName}</p>}
                                         <p className="mt-2 text-base font-bold text-[#163b24]">{formatPrice(Number(item.price_snapshot))}</p>
                                     </div>
@@ -1147,81 +1161,128 @@ export default function CustomerCheckout() {
         if (step === 'shipping') {
             const inputClass =
                 'mt-1 w-full rounded-xl border border-[#dfeee5] bg-white px-3 py-2.5 text-sm text-[#163b24] outline-none focus:border-[#2c9350]';
+            const addressFields: { key: AddressField; label: string; optional?: boolean }[] = [
+                { key: 'full_name', label: 'Recipient name' },
+                { key: 'phone', label: 'Phone number' },
+                { key: 'house_number', label: 'House / building number', optional: true },
+                { key: 'line1', label: 'Street / sitio' },
+                { key: 'postal_code', label: 'Postal code' },
+                { key: 'delivery_instructions', label: 'Delivery instructions', optional: true },
+            ];
             return (
                 <div className="space-y-5">
                     <div className="rounded-[26px] border border-[#dfeee5] bg-white p-4 shadow-[0_10px_30px_rgba(22,59,36,0.04)] sm:p-5">
-                        <h3 className="font-display text-xl font-bold text-[#163b24]">Local delivery address</h3>
-                        <p className="mt-1 text-sm text-[#647568]">Deliveries are currently available only in Hinoba-an, Negros Occidental.</p>
-                        <p className="mt-2 rounded-xl bg-[#f7faf7] px-3 py-2 text-xs text-[#647568]">
-                            Your saved address is read-only during checkout. Update delivery details in your profile before placing an order.
-                        </p>
+                        <h3 className="font-display text-xl font-bold text-[#163b24]">Shipping Address</h3>
+                        <p className="mt-1 text-sm text-[#647568]">Choose a saved address or enter a new delivery address in Hinoba-an, Negros Occidental.</p>
+                        {savedAddresses.length > 0 && (
+                            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                                {savedAddresses.map((saved, index) => {
+                                    const isSelected = !editingNewAddress && saved.full_name === address.full_name && saved.line1 === address.line1 && saved.phone === address.phone;
+                                    return (
+                                        <div
+                                            key={saved.id ?? `${saved.full_name}-${index}`}
+                                            className={`rounded-2xl border p-3 transition ${isSelected ? 'border-[#27874a] bg-[#f0faf3] ring-2 ring-[#27874a]/10' : 'border-[#e0eee5] bg-white hover:border-[#9dceb0]'}`}
+                                        >
+                                            <label className="flex cursor-pointer items-start gap-3">
+                                                <input
+                                                    type="radio"
+                                                    name="shipping_address"
+                                                    checked={isSelected}
+                                                    onChange={() => {
+                                                        setAddress({ ...emptyAddress, ...saved, city: 'Hinoba-an', province: 'Negros Occidental' });
+                                                        setEditingNewAddress(false);
+                                                        setEditingAddressId(null);
+                                                    }}
+                                                    className="mt-1 accent-[#167a3a]"
+                                                />
+                                                <span className="min-w-0 flex-1">
+                                                <span className="flex items-center justify-between gap-2">
+                                                    <span className="font-bold text-[#183f2a]">{saved.full_name || 'Saved address'}{saved.is_default && <span className="ml-2 rounded-full bg-[#e0f3e6] px-2 py-1 text-[10px] font-bold text-[#237943]">DEFAULT</span>}</span>
+                                                    {isSelected && <CheckCircle2 size={18} className="shrink-0 text-[#27874a]" aria-label="Selected address" />}
+                                                </span>
+                                                <span className="mt-1 block text-xs text-[#718377]">{saved.phone}</span>
+                                                <span className="mt-1 block text-xs text-[#52675a]">{[saved.house_number, saved.line1, saved.barangay, saved.city || 'Hinoba-an', saved.province || 'Negros Occidental', saved.postal_code].filter(Boolean).join(', ')}</span>
+                                                </span>
+                                            </label>
+                                            {saved.id && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setAddress({ ...emptyAddress, ...saved, city: 'Hinoba-an', province: 'Negros Occidental' });
+                                                        setEditingNewAddress(false);
+                                                        setEditingAddressId(saved.id ?? null);
+                                                    }}
+                                                    className="mt-2 text-xs font-bold text-[#237943] underline underline-offset-2"
+                                                >
+                                                    Edit address
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAddress({ ...emptyAddress, full_name: address.full_name, phone: address.phone });
+                                setEditingNewAddress(true);
+                                setEditingAddressId(null);
+                            }}
+                            className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-dashed border-[#66ad7d] px-4 py-2 text-sm font-bold text-[#237943] transition hover:bg-[#f0faf3]"
+                        >
+                            <Plus size={16} /> Add New Address
+                        </button>
                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                            <label className="text-sm font-semibold text-[#163b24]">
-                                Full name
-                                <input
-                                    autoComplete="name"
-                                    value={address.full_name}
-                                    readOnly
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
-                                    required
-                                />
-                            </label>
-                            <label className="text-sm font-semibold text-[#163b24]">
-                                Active mobile number
-                                <input
-                                    autoComplete="tel"
-                                    type="tel"
-                                    value={address.phone}
-                                    readOnly
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
-                                    required
-                                />
-                            </label>
+                            {addressFields.map(({ key, label, optional }) => (
+                                <label key={key} className={`text-sm font-semibold text-[#163b24] ${key === 'delivery_instructions' ? 'sm:col-span-2' : ''}`}>
+                                    {label}{optional ? ' (optional)' : ''}
+                                    {key === 'delivery_instructions' ? (
+                                        <textarea
+                                            rows={2}
+                                            value={address[key]}
+                                            onChange={(event) => setAddress((current) => ({ ...current, [key]: event.target.value }))}
+                                            className={inputClass}
+                                        />
+                                    ) : (
+                                        <input
+                                            autoComplete={key === 'full_name' ? 'name' : key === 'phone' ? 'tel' : key === 'line1' ? 'address-line1' : 'off'}
+                                            type={key === 'phone' ? 'tel' : 'text'}
+                                            value={address[key]}
+                                            onChange={(event) => setAddress((current) => ({ ...current, [key]: event.target.value }))}
+                                            className={inputClass}
+                                            required={!optional}
+                                        />
+                                    )}
+                                </label>
+                            ))}
                             <label className="text-sm font-semibold text-[#163b24]">
                                 Barangay / delivery zone (optional for pickup)
                                 <select
                                     value={address.barangay}
-                                    disabled
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
+                                    onChange={(event) => setAddress((current) => ({ ...current, barangay: event.target.value, latitude: null, longitude: null }))}
+                                    className={inputClass}
                                 >
-                                    <option value="">{address.barangay || 'No saved delivery zone'}</option>
-                                    {deliveryZones.map((zone) => (
+                                    <option value="">Select a delivery area</option>
+                                    {deliveryZones.filter((zone) => zone.barangay).map((zone) => (
                                         <option key={zone.id} value={zone.barangay}>
                                             {zone.barangay} — {zone.name}
                                         </option>
                                     ))}
                                 </select>
                             </label>
-                            <label className="text-sm font-semibold text-[#163b24]">
-                                Street / Sitio
-                                <input
-                                    autoComplete="address-line1"
-                                    value={address.line1}
-                                    readOnly
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
-                                    required
-                                />
-                            </label>
-                            <label className="text-sm font-semibold text-[#163b24]">
-                                Postal code (optional)
-                                <input
-                                    autoComplete="postal-code"
-                                    value={address.postal_code}
-                                    readOnly
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
-                                />
-                            </label>
-                            <label className="text-sm font-semibold text-[#163b24] sm:col-span-2">
-                                Additional delivery instructions (optional)
-                                <textarea
-                                    rows={2}
-                                    value={address.delivery_instructions}
-                                    readOnly
-                                    className={`${inputClass} cursor-not-allowed bg-[#f8fcf8]`}
-                                />
-                            </label>
                             <div className="rounded-xl bg-[#f7faf7] px-3 py-2 text-sm text-[#526157] sm:col-span-2">Hinoba-an, Negros Occidental</div>
                         </div>
+                                    {(editingNewAddress || editingAddressId !== null) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => void saveAddress()}
+                                            disabled={addressSaving}
+                                            className="mt-3 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#167a3a] px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {addressSaving ? 'Saving address…' : 'Save Address'}
+                                        </button>
+                                    )}
                         {!selectedZone && deliveryOption !== 'pickup' && (
                             <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                                 {deliveryZones.length === 0
@@ -1247,7 +1308,7 @@ export default function CustomerCheckout() {
                     </div>
 
                     <div className="rounded-[26px] border border-[#dfeee5] bg-white p-4 shadow-[0_10px_30px_rgba(22,59,36,0.04)] sm:p-5">
-                        <h3 className="font-display text-xl font-bold text-[#163b24]">Delivery option</h3>
+                        <h3 className="font-display text-xl font-bold text-[#163b24]">Shipping Method</h3>
                         <div className="mt-4 grid gap-3">
                             {(
                                 [
@@ -1258,15 +1319,26 @@ export default function CustomerCheckout() {
                             )
                                 .filter(([key]) => deliveryOptions[key])
                                 .map(([key, title, description]) => (
-                                    <button
+                                    <label
                                         key={key}
-                                        type="button"
-                                        onClick={() => setDeliveryOption(key)}
-                                        className={`rounded-xl border p-4 text-left ${deliveryOption === key ? 'border-[#1f7a42] bg-[#ebf9ee]' : 'border-[#dfeee5] bg-[#f7faf7]'}`}
+                                        className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${deliveryOption === key ? 'border-[#1f7a42] bg-[#ebf9ee]' : 'border-[#dfeee5] bg-[#f7faf7]'}`}
                                     >
-                                        <span className="block font-bold text-[#163b24]">{title}</span>
-                                        <span className="mt-1 block text-sm text-[#647568]">{description}</span>
-                                    </button>
+                                        <input
+                                            type="radio"
+                                            name="delivery_option"
+                                            value={key}
+                                            checked={deliveryOption === key}
+                                            onChange={() => setDeliveryOption(key)}
+                                            className="mt-1 accent-[#167a3a]"
+                                        />
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block font-bold text-[#163b24]">{title}</span>
+                                            <span className="mt-1 block text-sm text-[#647568]">{description}</span>
+                                        </span>
+                                        <span className="shrink-0 text-right text-xs font-bold text-[#1f7a42]">
+                                            {key === 'pickup' ? 'No delivery fee' : !selectedZone ? 'Choose area' : shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}
+                                        </span>
+                                    </label>
                                 ))}
                             {Object.values(deliveryOptions).every((enabled) => !enabled) && (
                                 <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
@@ -1274,6 +1346,80 @@ export default function CustomerCheckout() {
                                 </p>
                             )}
                         </div>
+                    </div>
+
+                    <div className="rounded-[26px] border border-[#dfeee5] bg-white p-4 shadow-[0_10px_30px_rgba(22,59,36,0.04)] sm:p-5">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="font-display text-xl font-bold text-[#163b24]">Payment Method</h3>
+                                <p className="mt-1 text-sm text-[#647568]">Choose how you would like to pay for this order.</p>
+                            </div>
+                            {paymentMethod === 'gcash' && <span className="rounded-full bg-[#e8f8ec] px-2.5 py-1 text-xs font-bold text-[#167a3a]">Selected</span>}
+                        </div>
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                            <label className={`flex cursor-pointer items-center rounded-2xl border-2 p-2 ${paymentMethod === 'gcash' ? 'border-[#27874a]' : 'border-transparent'} ${!gcashAvailable ? 'cursor-not-allowed opacity-60' : ''}`}>
+                                <input
+                                    type="radio"
+                                    name="payment_method"
+                                    value="gcash"
+                                    checked={paymentMethod === 'gcash'}
+                                    disabled={!gcashAvailable}
+                                    onChange={() => setPaymentMethod('gcash')}
+                                    className="peer sr-only"
+                                />
+                                <img
+                                    src="/images/BSAB-Shop%20GCash%20Payment%20Card.png"
+                                    alt="GCash"
+                                    className="block h-auto w-full rounded-xl peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#167a3a]"
+                                />
+                            </label>
+                            <label className={`flex cursor-pointer items-center rounded-2xl border-2 p-2 ${paymentMethod === 'cod' ? 'border-[#27874a]' : 'border-transparent'}`}>
+                                <input
+                                    type="radio"
+                                    name="payment_method"
+                                    value="cod"
+                                    checked={paymentMethod === 'cod'}
+                                    onChange={() => setPaymentMethod('cod')}
+                                    className="peer sr-only"
+                                />
+                                <img
+                                    src="/images/BSAB-Shop%20Cash%20on%20Delivery%20Badge.png"
+                                    alt="Cash on Delivery"
+                                    className="block h-auto w-full rounded-xl peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#167a3a]"
+                                />
+                            </label>
+                        </div>
+                        {paymentMethod === 'gcash' && gcashAvailable && (
+                            <div className="mt-4 space-y-3 rounded-2xl border border-[#dcefe4] bg-[#f7faf7] p-4">
+                                <p className="text-sm font-bold text-[#163b24]">Seller payment details</p>
+                                {gcashShops.map((shop) => (
+                                    <div key={shop.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-3">
+                                        {shop.gcash_qr_code_url && (
+                                            <button type="button" onClick={() => setQrPreview({ shopName: shop.name, url: shop.gcash_qr_code_url || '' })} aria-label={`View ${shop.name} GCash QR code`}>
+                                                <img src={shop.gcash_qr_code_url} alt={`GCash QR code for ${shop.name}`} className="h-16 w-16 rounded-lg object-contain" />
+                                            </button>
+                                        )}
+                                        <div className="min-w-0 flex-1 text-xs text-[#647568]">
+                                            <p className="font-bold text-[#163b24]">{shop.name}</p>
+                                            <p className="mt-1">{shop.gcash_mobile_number} · {shop.gcash_account_name}</p>
+                                        </div>
+                                    </div>
+                                ))}
+                                <label className="block text-sm font-semibold text-[#163b24]">
+                                    GCash payment receipt
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={async (event) => {
+                                            const file = event.target.files?.[0];
+                                            setGcashReceipt(file ? await optimizeImage(file, { maxWidth: 1600, maxHeight: 1600 }) : null);
+                                        }}
+                                        className="mt-2 block w-full rounded-xl border border-dashed border-[#b8d9c0] bg-white px-3 py-2.5 text-sm text-[#647568] file:mr-3 file:rounded-lg file:border-0 file:bg-[#1f7a42] file:px-3 file:py-2 file:text-xs file:font-bold file:text-white"
+                                    />
+                                    <span className="mt-1 block text-xs font-normal text-[#647568]">Upload the receipt after transferring the exact order total.</span>
+                                </label>
+                            </div>
+                        )}
                     </div>
                 </div>
             );
@@ -1433,7 +1579,7 @@ export default function CustomerCheckout() {
                             </button>
                         </div>
                         <div className="mt-3 rounded-2xl border border-[#dfeee5] bg-[#f7faf7] p-4 text-sm text-[#647568]">
-                            <p className="font-bold text-[#163b24]">{address.full_name || 'Juan Dela Cruz'}</p>
+                            <p className="font-bold text-[#163b24]">{address.full_name}</p>
                             <p className="mt-1">{address.phone}</p>
                             <p className="mt-2">
                                 {address.house_number} {address.line1}, {address.barangay}
@@ -1461,7 +1607,7 @@ export default function CustomerCheckout() {
                     <div className="rounded-[26px] border border-[#dfeee5] bg-white p-4 shadow-[0_10px_30px_rgba(22,59,36,0.04)] sm:p-5">
                         <div className="flex items-center justify-between">
                             <h3 className="font-display text-xl font-bold text-[#163b24]">Payment Method</h3>
-                            <button type="button" onClick={() => setStep('payment')} className="text-sm font-semibold text-[#1f7a42]">
+                            <button type="button" onClick={() => setStep('shipping')} className="text-sm font-semibold text-[#1f7a42]">
                                 Edit
                             </button>
                         </div>
@@ -1481,9 +1627,7 @@ export default function CustomerCheckout() {
         return (
             <>
                 <Head title="Checkout" />
-                <PortalLayout role="customer" title="Checkout" eyebrow="Loading order..." hideHeader>
-                    <div className="rounded-3xl border border-[#def0e2] bg-white p-8 text-center text-[#647568]">Loading checkout...</div>
-                </PortalLayout>
+                <main className="min-h-screen bg-[#f5fcf7] px-4 py-8 text-center text-[#647568]">Loading checkout...</main>
             </>
         );
     }
@@ -1502,9 +1646,9 @@ export default function CustomerCheckout() {
     if (!items.length) {
         return (
             <>
-                <Head title="Checkout" />
-                <PortalLayout role="customer" title="Checkout" eyebrow="Your cart" hideHeader>
-                    <div className="rounded-[30px] border border-[#dfeee5] bg-white p-10 text-center shadow-[0_16px_42px_rgba(22,59,36,0.06)]">
+                <Head title={step === 'cart' ? 'Your Cart' : 'Checkout'} />
+                <main className="min-h-screen bg-[#f5fcf7] px-4 py-8">
+                    <div className="mx-auto max-w-xl rounded-[30px] border border-[#dfeee5] bg-white p-10 text-center shadow-[0_16px_42px_rgba(22,59,36,0.06)]">
                         <ShoppingBag className="mx-auto text-[#2c9350]" size={42} />
                         <h2 className="font-display mt-4 text-2xl font-bold text-[#163b24]">Your cart is empty</h2>
                         <Link
@@ -1514,48 +1658,16 @@ export default function CustomerCheckout() {
                             Continue shopping
                         </Link>
                     </div>
-                </PortalLayout>
-            </>
-        );
-    }
-
-    if (!selectedItems.length) {
-        return (
-            <>
-                <Head title="Checkout" />
-                <PortalLayout role="customer" title="Checkout" eyebrow="Select items" hideHeader>
-                    <div className="rounded-[30px] border border-[#dfeee5] bg-white p-10 text-center shadow-[0_16px_42px_rgba(22,59,36,0.06)]">
-                        <ShoppingBag className="mx-auto text-[#2c9350]" size={42} />
-                        <h2 className="font-display mt-4 text-2xl font-bold text-[#163b24]">No items selected</h2>
-                        <p className="mt-2 text-sm text-[#647568]">Return to your cart and select items to check out.</p>
-                        <Link
-                            href={route('customer.cart')}
-                            className="mt-5 inline-flex rounded-full bg-[#1f7a42] px-5 py-3 text-sm font-bold text-white"
-                        >
-                            Back to cart
-                        </Link>
-                    </div>
-                </PortalLayout>
+                </main>
             </>
         );
     }
 
     return (
         <>
-            <Head title="Checkout" />
-            <PortalLayout role="customer" title="Checkout" eyebrow="Complete your order" hideHeader>
-                <header className="mx-auto flex w-full max-w-7xl items-center justify-center px-4 py-3 sm:px-6 lg:justify-start">
-                    <Link href="/" className="flex items-center gap-2" aria-label={`${brandName} home`}>
-                        {logoPath ? (
-                            <img src={logoPath} alt="" className="h-9 w-9 rounded-full object-cover" />
-                        ) : (
-                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#eaf8ee] text-[#1f7a42]">
-                                <ShoppingBag size={18} />
-                            </span>
-                        )}
-                        <span className="font-display text-lg font-bold text-[#145c3d]">{brandName}</span>
-                    </Link>
-                </header>
+            <Head title={step === 'cart' ? 'Your Cart' : 'Checkout'} />
+            <main className="min-h-screen bg-[#f5fcf7] px-3 py-4 sm:px-6 lg:px-8">
+            <div className="mx-auto w-full max-w-7xl">
                 <style>{`
                     .checkout-desktop-flow{display:none}
                     @media (min-width:768px){
@@ -1594,24 +1706,22 @@ export default function CustomerCheckout() {
                     @media (min-width:1100px){
                         .checkout-desktop-grid{grid-template-columns:minmax(0,1.6fr) minmax(300px,.72fr);gap:24px}
                     }
+                    .checkout-mobile-flow{display:block!important}
+                    .checkout-desktop-flow{display:none!important}
                 `}</style>
                 <div className="checkout-mobile-flow">
-                <div className="-mx-5 w-[calc(100%+2.5rem)] min-w-0 max-w-none px-0 pt-1 pb-6 sm:-mx-8 sm:w-[calc(100%+4rem)] sm:px-0 lg:pb-10">
+                <div className="w-full min-w-0 max-w-none px-0 pt-1 pb-6 lg:pb-10">
                     <div className="min-w-0 rounded-[30px] bg-[#f3faf5] p-3 shadow-[0_15px_42px_rgba(22,59,36,0.04)] sm:p-4 lg:p-5">
                         <div className="flex items-center gap-3 px-1 pb-2">
-                            <Link
-                                href={route('customer.cart')}
+                            <button
+                                type="button"
+                                onClick={() => step === 'cart' ? router.visit(route('customer.cart')) : setStep(step === 'review' ? 'shipping' : 'cart')}
+                                aria-label={step === 'cart' ? 'Back to cart' : 'Go to previous checkout page'}
                                 className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#163b24]"
                             >
                                 <ArrowLeft size={18} />
-                            </Link>
-                            <div>
-                                <p className="text-[10px] font-bold tracking-[0.18em] text-[#2c7a3b] uppercase">Checkout</p>
-                                <h1 className="font-display text-2xl font-bold text-[#163b24]">Checkout</h1>
-                            </div>
+                            </button>
                         </div>
-
-                        <ProgressStepper step={step} />
 
                         {notice && <div role="alert" className="mt-4 rounded-2xl bg-[#fbeaea] px-4 py-3 text-sm font-semibold text-[#b3413a]">{notice}</div>}
 
@@ -1797,7 +1907,8 @@ export default function CustomerCheckout() {
                         </div>
                     </div>
                 )}
-            </PortalLayout>
+                </div>
+                </main>
         </>
     );
 }

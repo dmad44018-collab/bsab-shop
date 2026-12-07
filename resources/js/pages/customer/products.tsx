@@ -1,6 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Check, ChevronLeft, Grid2X2, Heart, Home, Search, ShoppingCart, SlidersHorizontal, UserRound, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import '../../../css/design.css';
 import ProductCard from '../../components/ProductCard';
@@ -45,6 +45,7 @@ export default function CustomerProducts({
     const [sortBy, setSortBy] = useState<'latest' | 'price-asc' | 'price-desc' | 'rating'>('latest');
     const [inStockOnly, setInStockOnly] = useState(false);
     const [filterOpen, setFilterOpen] = useState(false);
+    const [smartFiltersOpen, setSmartFiltersOpen] = useState(false);
     const [searchFocused, setSearchFocused] = useState(false);
 
     function toggleFavorite(productId: number) {
@@ -74,6 +75,10 @@ export default function CustomerProducts({
 
     const hasActiveFilters = sortBy !== 'latest' || inStockOnly || category !== 'all';
     const hasSmartSearch = search.trim().length >= 2;
+
+    useEffect(() => {
+        if (!hasSmartSearch) setSmartFiltersOpen(false);
+    }, [hasSmartSearch]);
 
     function saveSearch(term: string) {
         if (term.trim().length < 2) return;
@@ -137,19 +142,32 @@ export default function CustomerProducts({
                                 <X size={15} />
                             </button>
                         )}
-                        {/* Universal filter icon - mobile only */}
-                        <button
-                            type="button"
-                            onClick={() => setFilterOpen(true)}
-                            className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:hidden"
-                            aria-label="Open filter options"
-                            title="Filter & sort products"
-                        >
-                            <SlidersHorizontal size={17} strokeWidth={2.2} />
-                            {hasActiveFilters && (
-                                <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-[#1f7a42] ring-2 ring-white" />
-                            )}
-                        </button>
+                        {hasSmartSearch ? (
+                            <button
+                                type="button"
+                                onClick={() => setSmartFiltersOpen((open) => !open)}
+                                aria-label={smartFiltersOpen ? 'Close filter options' : 'Open filter options'}
+                                aria-expanded={smartFiltersOpen}
+                                aria-controls="smart-search-filter-panel"
+                                title="Filter products"
+                                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:h-9 sm:w-9"
+                            >
+                                <SlidersHorizontal size={17} className="sm:size-5" strokeWidth={2.2} />
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setFilterOpen(true)}
+                                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:hidden"
+                                aria-label="Open filter options"
+                                title="Filter & sort products"
+                            >
+                                <SlidersHorizontal size={17} strokeWidth={2.2} />
+                                {hasActiveFilters && (
+                                    <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-[#1f7a42] ring-2 ring-white" />
+                                )}
+                            </button>
+                        )}
                         <ProductSearchAutocomplete
                             query={search}
                             open={searchFocused && search.trim().length < 2}
@@ -178,6 +196,8 @@ export default function CustomerProducts({
                     query={search}
                     categories={categories}
                     authenticated={Boolean(auth?.user)}
+                    filtersOpen={smartFiltersOpen}
+                    onCloseFilters={() => setSmartFiltersOpen(false)}
                     onCommitSearch={setSearch}
                 />
 

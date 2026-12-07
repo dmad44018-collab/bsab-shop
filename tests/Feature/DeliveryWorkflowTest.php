@@ -213,6 +213,7 @@ class DeliveryWorkflowTest extends TestCase
         $this->actingAs($customer)
             ->getJson('/api/customer/orders')
             ->assertOk()
+            ->assertJsonPath('data.0.delivery_tracking.id', $delivery->id)
             ->assertJsonPath('data.0.delivery_tracking.status', 'arrived')
             ->assertJsonPath('data.0.delivery_tracking.rider.name', $rider->name)
             ->assertJsonMissingPath('data.0.delivery.proof_path');
