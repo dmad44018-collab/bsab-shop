@@ -2,12 +2,19 @@
 
 namespace App\Models;
 
+use App\Support\StorefrontCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 
 class SiteSetting extends Model
 {
     protected $fillable = ['key', 'value'];
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => app(StorefrontCache::class)->invalidate());
+        static::deleted(fn () => app(StorefrontCache::class)->invalidate());
+    }
 
     public static function defaults(): array
     {
@@ -205,26 +212,28 @@ class SiteSetting extends Model
 
     public static function homeSettings(): array
     {
-        $settings = self::query()->pluck('value', 'key')->all();
+        return app(StorefrontCache::class)->remember('home-settings', function (): array {
+            $settings = self::query()->pluck('value', 'key')->all();
 
-        foreach (['logo_path', 'login_background_path', 'hero_media_path'] as $key) {
-            if (! empty($settings[$key]) && ! self::isExternalPath($settings[$key]) && ! Storage::disk('public')->exists($settings[$key])) {
-                $settings[$key] = null;
+            foreach (['logo_path', 'login_background_path', 'hero_media_path'] as $key) {
+                if (! empty($settings[$key]) && ! self::isExternalPath($settings[$key]) && ! Storage::disk('public')->exists($settings[$key])) {
+                    $settings[$key] = null;
+                }
             }
-        }
 
-        if (empty($settings['hero_media_path'])) {
-            $settings['hero_media_type'] = null;
-        }
-
-        foreach (['footer_links', 'footer_pages', 'shipping_options', 'shipping_steps'] as $key) {
-            if (isset($settings[$key]) && is_string($settings[$key])) {
-                $decoded = json_decode($settings[$key], true);
-                $settings[$key] = is_array($decoded) ? $decoded : self::defaults()[$key];
+            if (empty($settings['hero_media_path'])) {
+                $settings['hero_media_type'] = null;
             }
-        }
 
-        return array_merge(self::defaults(), array_intersect_key($settings, self::defaults()));
+            foreach (['footer_links', 'footer_pages', 'shipping_options', 'shipping_steps'] as $key) {
+                if (isset($settings[$key]) && is_string($settings[$key])) {
+                    $decoded = json_decode($settings[$key], true);
+                    $settings[$key] = is_array($decoded) ? $decoded : self::defaults()[$key];
+                }
+            }
+
+            return array_merge(self::defaults(), array_intersect_key($settings, self::defaults()));
+        });
     }
 
     public static function mediaStorageStatus(): array

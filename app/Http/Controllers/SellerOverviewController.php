@@ -10,6 +10,7 @@ use App\Models\SellerRating;
 use App\Models\Shop;
 use App\Models\Voucher;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 
@@ -21,36 +22,42 @@ class SellerOverviewController extends Controller
         $today = now()->startOfDay();
         $weekStart = $today->copy()->subDays(6);
         $previousWeekStart = $weekStart->copy()->subDays(7);
+        $metricCacheKey = 'dashboard:seller:'.$shop->id.':'.$today->toDateString();
+        $rememberMetric = fn (string $key, \Closure $callback): mixed => Cache::remember(
+            "{$metricCacheKey}:{$key}",
+            now()->addSeconds(30),
+            $callback,
+        );
         $productIds = Product::query()->where('shop_id', $shop->id)->select('id');
-        $currentWeekSales = (float) $shop->orderItems()->whereBetween('created_at', [$weekStart, now()])->sum('total_price');
-        $previousWeekSales = (float) $shop->orderItems()->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->sum('total_price');
-        $totalSales = (float) $shop->orderItems()->sum('total_price');
-        $orderCount = $shop->orderItems()->distinct('order_id')->count('order_id');
-        $currentWeekOrders = $shop->orderItems()->whereBetween('created_at', [$weekStart, now()])->distinct('order_id')->count('order_id');
-        $previousWeekOrders = $shop->orderItems()->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->distinct('order_id')->count('order_id');
-        $customerCount = \App\Models\Order::query()
+        $currentWeekSales = (float) $rememberMetric('current-week-sales', fn () => $shop->orderItems()->whereBetween('created_at', [$weekStart, now()])->sum('total_price'));
+        $previousWeekSales = (float) $rememberMetric('previous-week-sales', fn () => $shop->orderItems()->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->sum('total_price'));
+        $totalSales = (float) $rememberMetric('total-sales', fn () => $shop->orderItems()->sum('total_price'));
+        $orderCount = (int) $rememberMetric('order-count', fn () => $shop->orderItems()->distinct('order_id')->count('order_id'));
+        $currentWeekOrders = (int) $rememberMetric('current-week-orders', fn () => $shop->orderItems()->whereBetween('created_at', [$weekStart, now()])->distinct('order_id')->count('order_id'));
+        $previousWeekOrders = (int) $rememberMetric('previous-week-orders', fn () => $shop->orderItems()->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->distinct('order_id')->count('order_id'));
+        $customerCount = (int) $rememberMetric('customer-count', fn () => \App\Models\Order::query()
             ->whereHas('items', fn ($query) => $query->where('shop_id', $shop->id))
             ->whereNotNull('user_id')
             ->distinct('user_id')
-            ->count('user_id');
-        $currentWeekCustomers = \App\Models\Order::query()
+            ->count('user_id'));
+        $currentWeekCustomers = (int) $rememberMetric('current-week-customers', fn () => \App\Models\Order::query()
             ->whereHas('items', fn ($query) => $query->where('shop_id', $shop->id)->whereBetween('created_at', [$weekStart, now()]))
             ->whereBetween('created_at', [$weekStart, now()])
             ->whereNotNull('user_id')
             ->distinct('user_id')
-            ->count('user_id');
-        $previousWeekCustomers = \App\Models\Order::query()
+            ->count('user_id'));
+        $previousWeekCustomers = (int) $rememberMetric('previous-week-customers', fn () => \App\Models\Order::query()
             ->whereHas('items', fn ($query) => $query->where('shop_id', $shop->id)->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()]))
             ->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])
             ->whereNotNull('user_id')
             ->distinct('user_id')
-            ->count('user_id');
-        $totalViews = ProductView::query()->whereIn('product_id', $productIds)->count();
-        $currentWeekViews = ProductView::query()->whereIn('product_id', $productIds)->whereBetween('viewed_at', [$weekStart, now()])->count();
-        $previousWeekViews = ProductView::query()->whereIn('product_id', $productIds)->whereBetween('viewed_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->count();
-        $rating = (float) (SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->avg('rating') ?? 0);
-        $ratingThisWeek = (float) (SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->whereBetween('created_at', [$weekStart, now()])->avg('rating') ?? 0);
-        $ratingLastWeek = (float) (SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->avg('rating') ?? 0);
+            ->count('user_id'));
+        $totalViews = (int) $rememberMetric('total-views', fn () => ProductView::query()->whereIn('product_id', $productIds)->count());
+        $currentWeekViews = (int) $rememberMetric('current-week-views', fn () => ProductView::query()->whereIn('product_id', $productIds)->whereBetween('viewed_at', [$weekStart, now()])->count());
+        $previousWeekViews = (int) $rememberMetric('previous-week-views', fn () => ProductView::query()->whereIn('product_id', $productIds)->whereBetween('viewed_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->count());
+        $rating = (float) ($rememberMetric('rating', fn () => SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->avg('rating')) ?? 0);
+        $ratingThisWeek = (float) ($rememberMetric('rating-this-week', fn () => SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->whereBetween('created_at', [$weekStart, now()])->avg('rating')) ?? 0);
+        $ratingLastWeek = (float) ($rememberMetric('rating-last-week', fn () => SellerRating::query()->where('seller_id', $shop->id)->where('status', 'published')->whereBetween('created_at', [$previousWeekStart, $weekStart->copy()->subSecond()])->avg('rating')) ?? 0);
         $growth = fn (float|int $current, float|int $previous): string => ($previous > 0 ? ($current - $previous) / $previous * 100 : ($current > 0 ? 100 : 0)) >= 0
             ? '+'.number_format($previous > 0 ? ($current - $previous) / $previous * 100 : ($current > 0 ? 100 : 0), 1).'%'
             : number_format(($current - $previous) / $previous * 100, 1).'%';
@@ -190,8 +197,8 @@ class SellerOverviewController extends Controller
                 'value' => round((float) $shop->orderItems()->whereBetween('created_at', [$start, $end])->sum('total_price'), 2),
             ];
         })->values();
-        $monthlyEarnings = (float) $shop->orderItems()->whereBetween('created_at', [now()->startOfMonth(), now()])->sum('total_price');
-        $lastMonthEarnings = (float) $shop->orderItems()->whereBetween('created_at', [now()->subMonth()->startOfMonth(), now()->subMonth()->endOfMonth()])->sum('total_price');
+        $monthlyEarnings = (float) $rememberMetric('monthly-earnings', fn () => $shop->orderItems()->whereBetween('created_at', [now()->startOfMonth(), now()])->sum('total_price'));
+        $lastMonthEarnings = (float) $rememberMetric('last-month-earnings', fn () => $shop->orderItems()->whereBetween('created_at', [now()->subMonth()->startOfMonth(), now()->subMonth()->endOfMonth()])->sum('total_price'));
         $ratingChange = $ratingThisWeek > 0 && $ratingLastWeek > 0 ? sprintf('%+.1f', $ratingThisWeek - $ratingLastWeek) : '+0.0';
 
         return Inertia::render('seller/dashboard', [

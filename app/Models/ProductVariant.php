@@ -2,11 +2,25 @@
 
 namespace App\Models;
 
+use App\Support\StorefrontBroadcast;
+use App\Support\StorefrontCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ProductVariant extends Model
 {
+    protected static function booted(): void
+    {
+        static::saved(function (): void {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        });
+        static::deleted(function (): void {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        });
+    }
+
     use SoftDeletes;
 
     protected $fillable = ['product_id', 'name', 'sku', 'price', 'stock_quantity', 'image', 'is_active'];

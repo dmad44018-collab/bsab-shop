@@ -9,6 +9,8 @@ use App\Models\Product;
 use App\Models\SiteSetting;
 use App\Services\ImageOptimizationService;
 use App\Support\ClientMetadata;
+use App\Support\StorefrontBroadcast;
+use App\Support\StorefrontCache;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -206,14 +208,22 @@ class AdminSettingsController extends Controller
 
     public function clearCategories(): RedirectResponse
     {
-        Category::query()->delete();
+        $deleted = Category::query()->delete();
+        if ($deleted > 0) {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        }
 
         return back()->with('success', 'All categories were deleted successfully.');
     }
 
     public function clearProducts(): RedirectResponse
     {
-        Product::query()->delete();
+        $deleted = Product::query()->delete();
+        if ($deleted > 0) {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        }
 
         return back()->with('success', 'All products were deleted successfully.');
     }

@@ -1,8 +1,10 @@
 import '../css/app.css';
 
-import { createInertiaApp, router } from '@inertiajs/react';
+import { createInertiaApp, router, usePage } from '@inertiajs/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Echo from 'laravel-echo';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
+import Pusher from 'pusher-js';
 import { registerSW } from 'virtual:pwa-register';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,6 +14,16 @@ import PWAInstallPrompt from './components/pwa-install-prompt';
 
 declare global {
     const route: typeof routeFn;
+
+    interface Window {
+        Pusher: typeof Pusher;
+        reverbConfig?: {
+            key?: string;
+            host?: string;
+            port?: number | string;
+            scheme?: string;
+        };
+    }
 }
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
@@ -23,7 +35,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         () => {
             registerSW({
                 immediate: true,
-                onRegisterError: (error) => console.error('BSAB-SHOP service worker registration failed:', error),
+                onRegisterError: (error: unknown) => console.error('BSAB-SHOP service worker registration failed:', error),
             });
         },
         { once: true },
@@ -46,9 +58,60 @@ function FaviconSync({ initialLogoPath }: { initialLogoPath?: string | null }) {
         updateFavicon(initialLogoPath);
 
         return router.on('navigate', (event) => {
-            updateFavicon(event.detail.page.props.siteSettings?.logo_path as string | null | undefined);
+            const settings = event.detail.page.props.siteSettings as { logo_path?: string | null } | undefined;
+            updateFavicon(settings?.logo_path);
         });
     }, [initialLogoPath]);
+
+    return null;
+}
+
+function ProductCatalogRealtime() {
+    const { url } = usePage();
+
+    useEffect(() => {
+        const pathname = new URL(url, window.location.origin).pathname;
+        const isCatalogPage =
+            pathname === '/' ||
+            pathname === '/marketplace' ||
+            pathname === '/customer/products' ||
+            pathname.startsWith('/customer/categories/');
+
+        if (!isCatalogPage) {
+            return;
+        }
+
+        const key = window.reverbConfig?.key || import.meta.env.VITE_REVERB_APP_KEY;
+        const host = window.reverbConfig?.host || import.meta.env.VITE_REVERB_HOST;
+
+        if (!key || !host) {
+            return;
+        }
+
+        window.Pusher = Pusher;
+
+        const scheme = window.reverbConfig?.scheme || import.meta.env.VITE_REVERB_SCHEME;
+        const forceTLS = scheme === 'https';
+        const port = Number(window.reverbConfig?.port || import.meta.env.VITE_REVERB_PORT || (forceTLS ? '443' : '8080'));
+        const echo = new Echo({
+            broadcaster: 'reverb',
+            key,
+            wsHost: host,
+            wsPort: port,
+            wssPort: port,
+            forceTLS,
+            enabledTransports: forceTLS ? ['wss'] : ['ws', 'wss'],
+        });
+
+        echo.channel('public-catalog').listen('.catalog.updated', () => {
+            router.reload({ preserveScroll: true });
+        });
+
+        return () => {
+            echo.leave('public-catalog');
+            echo.disconnect();
+        };
+    }, [url]);
 
     return null;
 }
@@ -58,11 +121,13 @@ createInertiaApp({
     resolve: (name) => resolvePageComponent(`./pages/${name}.tsx`, import.meta.glob(['./pages/*.tsx', './pages/**/*.tsx'])),
     setup({ el, App, props }) {
         const root = createRoot(el);
-        const initialLogoPath = props.initialPage.props.siteSettings?.logo_path as string | null | undefined;
+        const initialSettings = props.initialPage.props.siteSettings as { logo_path?: string | null } | undefined;
+        const initialLogoPath = initialSettings?.logo_path;
 
         root.render(
             <QueryClientProvider client={queryClient}>
                 <FaviconSync initialLogoPath={initialLogoPath} />
+                <ProductCatalogRealtime />
                 <PWAInstallPrompt />
                 <App {...props} />
             </QueryClientProvider>,

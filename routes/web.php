@@ -21,6 +21,7 @@ use App\Http\Controllers\FooterPageController;
 use App\Http\Controllers\HelpCenterController;
 use App\Http\Controllers\VoucherManagementController;
 use App\Services\VoucherService;
+use App\Services\StorefrontCatalog;
 use App\Http\Middleware\RequestDeviceModelHint;
 use App\Models\Category;
 use App\Models\DeliveryZone;
@@ -84,31 +85,8 @@ $extractGeminiDiagnosticError = function (mixed $payload, int $status): string {
 
 $storefrontProps = fn (?int $userId = null) => [
     'siteSettings' => SiteSetting::homeSettings(),
-    'categories' => Category::query()
-        ->withCount(['products' => fn ($query) => $query->published()])
-        ->orderBy('name')
-        ->get(['id', 'name', 'slug', 'image']),
-    'products' => Product::published()
-        ->with(['shop:id,name', 'category:id,name,slug', 'images' => fn ($query) => $query->where('is_primary', true)->limit(1)])
-        ->withSum(['variants as active_variant_stock' => fn ($query) => $query->where('is_active', true)], 'stock_quantity')
-        ->withAvg('reviews', 'rating')
-        ->withCount('reviews')
-        ->when($userId, fn ($query) => $query->withExists(['wishlists as is_favorited' => fn ($wishlistQuery) => $wishlistQuery->where('user_id', $userId)]))
-        ->latest()
-        ->get()
-        ->map(function (Product $product) {
-            $variantStock = $product->active_variant_stock;
-            $availableStock = $variantStock !== null ? (int) $variantStock : 0;
-
-            return array_merge($product->toArray(), [
-                'average_rating' => $product->reviews_avg_rating ? round((float) $product->reviews_avg_rating, 1) : 0,
-                'review_count' => (int) $product->reviews_count,
-                'available_stock' => $availableStock,
-                'is_out_of_stock' => $availableStock < 1,
-                'is_favorited' => (bool) ($product->is_favorited ?? false),
-            ]);
-        })
-        ->values(),
+    'categories' => app(StorefrontCatalog::class)->categories(withPublishedProductCount: true),
+    'products' => app(StorefrontCatalog::class)->products($userId),
 ];
 
 Route::get('/', function (Request $request) use ($storefrontProps) {
@@ -439,31 +417,11 @@ Route::middleware(['auth', 'role:seller'])->prefix('seller')->group(function () 
 Route::middleware(['auth', 'role:customer'])->prefix('customer')->group(function () use ($storefrontProps) {
     Route::get('/', fn () => to_route('customer.profile'))->name('customer.account');
     Route::get('/products', function (Request $request) {
-        $userId = $request->user()?->id;
-        $products = Product::published()
-            ->with(['shop:id,name', 'category:id,name,slug', 'images' => fn ($q) => $q->where('is_primary', true)->limit(1)])
-            ->withSum(['variants as active_variant_stock' => fn ($q) => $q->where('is_active', true)], 'stock_quantity')
-            ->withAvg('reviews', 'rating')
-            ->withCount('reviews')
-            ->when($userId, fn ($q) => $q->withExists(['wishlists as is_favorited' => fn ($wq) => $wq->where('user_id', $userId)]))
-            ->latest()
-            ->get()
-            ->map(function (Product $product) {
-                $variantStock = $product->active_variant_stock;
-                $availableStock = $variantStock !== null ? (int) $variantStock : 0;
-                return array_merge($product->toArray(), [
-                    'average_rating' => $product->reviews_avg_rating ? round((float) $product->reviews_avg_rating, 1) : 0,
-                    'review_count'   => (int) $product->reviews_count,
-                    'available_stock' => $availableStock,
-                    'is_out_of_stock' => $availableStock < 1,
-                    'is_favorited'   => (bool) ($product->is_favorited ?? false),
-                ]);
-            })
-            ->values();
+        $catalog = app(StorefrontCatalog::class);
 
         return Inertia::render('customer/products', [
-            'products'   => $products,
-            'categories' => Category::query()->orderBy('name')->get(['id', 'name', 'slug']),
+            'products' => $catalog->products($request->user()->id),
+            'categories' => $catalog->categories(),
             'query' => trim((string) $request->query('q', '')),
         ]);
     })->name('customer.products');
@@ -480,11 +438,7 @@ Route::middleware(['auth', 'role:customer'])->prefix('customer')->group(function
                 'slug' => $categoryModel->slug,
                 'image' => $categoryModel->image,
             ],
-            'products' => Product::published()
-                ->where('category_id', $categoryModel->id)
-                ->with(['shop:id,name', 'category:id,name,slug', 'images' => fn ($imageQuery) => $imageQuery->where('is_primary', true)->limit(1)])
-                ->latest()
-                ->get(),
+            'products' => app(StorefrontCatalog::class)->categoryProducts($categoryModel->id),
         ]);
     })->name('customer.categories.show');
     Route::get('/favorites', function (Request $request) {

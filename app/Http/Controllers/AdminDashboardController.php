@@ -12,6 +12,7 @@ use App\Models\Shop;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -39,14 +40,25 @@ class AdminDashboardController extends Controller
             };
         }
         $periodDays = max(1, $periodStart->copy()->startOfDay()->diffInDays($periodEnd->copy()->startOfDay()) + 1);
+        $metricCacheKey = 'dashboard:admin:'.hash('sha256', implode('|', [
+            $isAnalytics ? 'analytics' : 'dashboard',
+            $range,
+            $periodStart->toDateString(),
+            $periodEnd->toDateString(),
+        ]));
+        $rememberMetric = fn (string $key, \Closure $callback): mixed => Cache::remember(
+            "{$metricCacheKey}:{$key}",
+            now()->addSeconds(30),
+            $callback,
+        );
         $bucketSize = $periodDays > 60 ? 7 : 1;
         $chartOffsets = range(0, (int) ceil(($periodDays - 1) / $bucketSize));
         $paidOrders = Order::query()->where('payment_status', 'paid');
         $recentOrders = Order::query()->with('user:id,name')->latest()->limit(6)->get(['id', 'order_number', 'user_id', 'status', 'payment_status', 'total', 'created_at']);
-        $sales = (clone $paidOrders)->whereBetween('created_at', [$periodStart, $periodEnd])->sum('total');
-        $previousSales = (clone $paidOrders)
+        $sales = $rememberMetric('sales', fn () => (clone $paidOrders)->whereBetween('created_at', [$periodStart, $periodEnd])->sum('total'));
+        $previousSales = $rememberMetric('previous-sales', fn () => (clone $paidOrders)
             ->whereBetween('created_at', [$periodStart->copy()->subDays($periodDays), $periodStart->copy()->subSecond()])
-            ->sum('total');
+            ->sum('total'));
         $salesChange = $previousSales > 0 ? (($sales - $previousSales) / $previousSales) * 100 : null;
 
         $dailySales = (clone $paidOrders)
@@ -212,12 +224,12 @@ class AdminDashboardController extends Controller
                 'conversion' => $totals['sessions'] > 0 ? round(($totals['orders'] / $totals['sessions']) * 100, 1) : 0,
             ];
         })->values();
-        $trackedSessions = (int) ProductView::query()
+        $trackedSessions = (int) $rememberMetric('tracked-sessions', fn () => ProductView::query()
             ->whereBetween('viewed_at', [$periodStart, $periodEnd])
             ->whereNotNull('session_id')
             ->distinct('session_id')
-            ->count('session_id');
-        $paidOrdersCount = (clone $paidOrders)->whereBetween('created_at', [$periodStart, $periodEnd])->count();
+            ->count('session_id'));
+        $paidOrdersCount = (int) $rememberMetric('paid-orders', fn () => (clone $paidOrders)->whereBetween('created_at', [$periodStart, $periodEnd])->count());
         $paymentOverview = Order::query()
             ->whereBetween('created_at', [$periodStart, $periodEnd])
             ->selectRaw('payment_status, COUNT(*) as orders, SUM(total) as amount')
@@ -229,18 +241,18 @@ class AdminDashboardController extends Controller
             'metrics' => [
                 'grossSales' => round((float) $sales, 2),
                 'salesChange' => $salesChange === null ? null : round($salesChange, 1),
-                'orders' => Order::query()->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]))->count(),
+                'orders' => $rememberMetric('orders', fn () => Order::query()->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]))->count()),
                 'paidOrders' => $paidOrdersCount,
-                'awaitingOrders' => Order::query()->whereIn('status', ['pending', 'processing'])->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]))->count(),
-                'activeSellers' => Shop::query()->where('status', 'approved')->count(),
-                'newSellers' => Shop::query()->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]), fn ($query) => $query->where('created_at', '>=', now()->startOfMonth()))->count(),
-                'customers' => User::query()->where('role', 'customer')->count(),
-                'newCustomers' => User::query()->where('role', 'customer')->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]), fn ($query) => $query->where('created_at', '>=', now()->startOfMonth()))->count(),
-                'products' => Product::query()->count(),
-                'pendingProducts' => Product::query()->where('is_approved', false)->count(),
-                'categories' => Category::query()->count(),
-                'productViews' => (int) ProductView::query()->whereBetween('viewed_at', [$periodStart, $periodEnd])->count(),
-                'pendingReviews' => ProductReview::query()->where('status', 'pending')->count(),
+                'awaitingOrders' => $rememberMetric('awaiting-orders', fn () => Order::query()->whereIn('status', ['pending', 'processing'])->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]))->count()),
+                'activeSellers' => $rememberMetric('active-sellers', fn () => Shop::query()->where('status', 'approved')->count()),
+                'newSellers' => $rememberMetric('new-sellers', fn () => Shop::query()->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]), fn ($query) => $query->where('created_at', '>=', now()->startOfMonth()))->count()),
+                'customers' => $rememberMetric('customers', fn () => User::query()->where('role', 'customer')->count()),
+                'newCustomers' => $rememberMetric('new-customers', fn () => User::query()->where('role', 'customer')->when($isAnalytics, fn ($query) => $query->whereBetween('created_at', [$periodStart, $periodEnd]), fn ($query) => $query->where('created_at', '>=', now()->startOfMonth()))->count()),
+                'products' => $rememberMetric('products', fn () => Product::query()->count()),
+                'pendingProducts' => $rememberMetric('pending-products', fn () => Product::query()->where('is_approved', false)->count()),
+                'categories' => $rememberMetric('categories', fn () => Category::query()->count()),
+                'productViews' => $rememberMetric('product-views', fn () => (int) ProductView::query()->whereBetween('viewed_at', [$periodStart, $periodEnd])->count()),
+                'pendingReviews' => $rememberMetric('pending-reviews', fn () => ProductReview::query()->where('status', 'pending')->count()),
                 'conversionRate' => $trackedSessions > 0 ? round(($paidOrdersCount / $trackedSessions) * 100, 1) : null,
                 'visitsTracked' => false,
             ],

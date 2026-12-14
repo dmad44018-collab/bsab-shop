@@ -4,16 +4,22 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Support\StorefrontCache;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
     public function index(Request $request)
     {
-        return Product::published()->with(['shop:id,name,slug', 'category:id,name,slug'])
-            ->when($request->search, fn ($query, $search) => $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%")))
-            ->when($request->category, fn ($query, $category) => $query->whereHas('category', fn ($q) => $q->where('slug', $category)))
-            ->latest()->paginate(20);
+        $query = $request->query();
+        ksort($query);
+        $cacheKey = 'api:products:'.hash('sha256', json_encode($query, JSON_THROW_ON_ERROR));
+
+        return app(StorefrontCache::class)->remember($cacheKey, fn () => Product::published()->with(['shop:id,name,slug', 'category:id,name,slug'])
+            ->when($request->search, fn ($products, $search) => $products->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%")))
+            ->when($request->category, fn ($products, $category) => $products->whereHas('category', fn ($q) => $q->where('slug', $category)))
+            ->latest()
+            ->paginate(20), 30);
     }
 
     public function show(Product $product)

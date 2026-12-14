@@ -22,6 +22,7 @@ WORKDIR /app
 RUN install-php-extensions \
     pdo_mysql \
     pdo_sqlite \
+    redis \
     gd \
     intl \
     zip \

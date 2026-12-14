@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\StorefrontBroadcast;
+use App\Support\StorefrontCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
@@ -14,6 +16,15 @@ class Product extends Model
     {
         static::creating(function (Product $product) {
             $product->uuid = (string) Str::uuid();
+        });
+
+        static::saved(function (): void {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        });
+        static::deleted(function (): void {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
         });
     }
 

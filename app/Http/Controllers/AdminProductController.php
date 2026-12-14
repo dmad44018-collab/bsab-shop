@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Category;
+use App\Support\StorefrontBroadcast;
+use App\Support\StorefrontCache;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -52,7 +54,12 @@ class AdminProductController extends Controller
 
     public function approveAll(): RedirectResponse
     {
-        Product::query()->where('status', 'pending')->update(['status' => 'published', 'is_approved' => true]);
+        $updated = Product::query()->where('status', 'pending')->update(['status' => 'published', 'is_approved' => true]);
+
+        if ($updated > 0) {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        }
 
         return back();
     }
@@ -64,10 +71,15 @@ class AdminProductController extends Controller
             'product_ids.*' => ['required', 'integer', 'distinct', 'exists:products,id'],
         ]);
 
-        Product::query()
+        $updated = Product::query()
             ->whereIn('id', $data['product_ids'])
             ->where('status', 'pending')
             ->update(['status' => 'published', 'is_approved' => true]);
+
+        if ($updated > 0) {
+            app(StorefrontCache::class)->invalidate();
+            app(StorefrontBroadcast::class)->catalogChanged();
+        }
 
         return back();
     }
