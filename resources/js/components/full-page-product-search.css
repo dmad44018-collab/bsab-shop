@@ -289,6 +289,7 @@
 .full-search-input {
     width: 100%;
     min-width: 0;
+    height: 40px;
     border: 0;
     outline: 0;
     background: transparent;
