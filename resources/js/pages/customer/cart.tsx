@@ -1,5 +1,5 @@
 import { PortalLayout } from '@/components/portal-layout';
-import { api, checkoutCart, currentUser, prepareSanctum, removeCartItem, updateCartItem } from '@/lib/api';
+import { api, checkoutCart, prepareSanctum, removeCartItem, updateCartItem } from '@/lib/api';
 import { optimizeImage } from '@/lib/image-upload';
 import { Head, Link, router } from '@inertiajs/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -268,7 +268,7 @@ export default function CustomerCart() {
                             <path d="M12 19l-7-7 7-7" />
                         </svg>
                     </Link>
-                    <h1 className="text-2xl font-bold text-[#163b24]">My Cart</h1>
+                    <h1 className="text-xl font-bold text-[#163b24] sm:text-2xl">My Cart</h1>
                 </div>
 
                 {notice && <div className="mb-4 rounded-xl bg-[#fbeaea] px-4 py-3 text-sm font-semibold text-[#b3413a]">{notice}</div>}
@@ -292,8 +292,8 @@ export default function CustomerCart() {
                             </div>
                         ) : (
                             <div className="overflow-hidden rounded-2xl border border-[#def0e2] bg-white shadow-sm">
-                                <div className="flex items-center justify-between border-b border-[#e6f7eb] px-5 py-3 sm:px-6">
-                                    <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#163b24]">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6f7eb] px-4 py-3 sm:flex-nowrap sm:px-6">
+                                    <label className="flex min-w-0 cursor-pointer items-center gap-2 text-sm font-semibold text-[#163b24]">
                                         <input
                                             type="checkbox"
                                             checked={allItemsSelected}
@@ -303,7 +303,7 @@ export default function CustomerCart() {
                                         />
                                         Select all
                                     </label>
-                                    <span className="text-xs text-[#647568]">
+                                    <span className="shrink-0 text-xs whitespace-nowrap text-[#647568] tabular-nums">
                                         {selectedItems.length} of {items.length} selected
                                     </span>
                                 </div>
@@ -317,7 +317,7 @@ export default function CustomerCart() {
                                     return (
                                         <div
                                             key={item.id}
-                                            className={`flex items-center gap-4 px-5 py-5 sm:px-6 ${index !== 0 ? 'border-t border-[#e6f7eb]' : ''}`}
+                                            className={`grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 px-4 py-4 sm:flex sm:gap-4 sm:px-6 sm:py-5 ${index !== 0 ? 'border-t border-[#e6f7eb]' : ''}`}
                                             style={{ opacity: busyId === item.id ? 0.5 : 1, transition: 'opacity 150ms' }}
                                         >
                                             <input
@@ -327,7 +327,7 @@ export default function CustomerCart() {
                                                 className="h-4 w-4 shrink-0 rounded border-[#b8d7c0] accent-[#1f7a42]"
                                                 aria-label={`Select ${item.product?.name || 'cart item'} for checkout`}
                                             />
-                                            <div className="h-19.5 w-19.5 shrink-0 overflow-hidden rounded-xl bg-[#e6f7eb]">
+                                            <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#e6f7eb] sm:h-20 sm:w-20">
                                                 {imgSrc ? (
                                                     <img
                                                         src={imgSrc}
@@ -344,29 +344,31 @@ export default function CustomerCart() {
                                                 )}
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <p className="truncate font-semibold text-[#163b24]">{item.product?.name}</p>
+                                                <p className="text-sm font-semibold break-words text-[#163b24] sm:text-base">{item.product?.name}</p>
                                                 {item.product?.shop?.name && (
-                                                    <p className="mt-0.5 text-xs text-[#647568]">{item.product.shop.name}</p>
+                                                    <p className="mt-0.5 truncate text-xs text-[#647568]">{item.product.shop.name}</p>
                                                 )}
-                                                <p className="mt-2 text-[15px] font-bold text-[#163b24]">
+                                                <p className="mt-2 text-sm font-bold whitespace-nowrap text-[#163b24] tabular-nums sm:text-[15px]">
                                                     {formatPrice(Number(item.price_snapshot))}
                                                 </p>
                                             </div>
-                                            <div className="flex shrink-0 items-center gap-2">
-                                                <div className="flex items-center gap-3 rounded-full border border-[#def0e2] bg-[#f5fcf7] px-3.5 py-2">
+                                            <div className="col-span-3 flex w-full shrink-0 items-center justify-end gap-2 sm:col-span-1 sm:w-auto">
+                                                <div className="flex items-center gap-1 rounded-full border border-[#def0e2] bg-[#f5fcf7] px-1.5 py-1 sm:gap-2 sm:px-2">
                                                     <button
                                                         onClick={() => changeQuantity(item, item.quantity - 1)}
                                                         disabled={busyId === item.id || item.quantity <= 1}
-                                                        className="text-[#1f7a42] disabled:opacity-30"
+                                                        className="flex h-8 w-8 items-center justify-center rounded-full text-[#1f7a42] disabled:opacity-30"
                                                         aria-label="Decrease quantity"
                                                     >
                                                         <Minus size={13} />
                                                     </button>
-                                                    <span className="w-4 text-center text-sm font-semibold text-[#163b24]">{item.quantity}</span>
+                                                    <span className="min-w-[2ch] text-center text-sm font-semibold whitespace-nowrap text-[#163b24] tabular-nums">
+                                                        {item.quantity}
+                                                    </span>
                                                     <button
                                                         onClick={() => changeQuantity(item, item.quantity + 1)}
                                                         disabled={busyId === item.id}
-                                                        className="text-[#1f7a42] disabled:opacity-30"
+                                                        className="flex h-8 w-8 items-center justify-center rounded-full text-[#1f7a42] disabled:opacity-30"
                                                         aria-label="Increase quantity"
                                                     >
                                                         <Plus size={13} />
@@ -375,7 +377,7 @@ export default function CustomerCart() {
                                                 <button
                                                     onClick={() => removeItem(item)}
                                                     disabled={busyId === item.id}
-                                                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1f7a42] text-white transition-colors hover:bg-[#163b24] disabled:opacity-50"
+                                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1f7a42] text-white transition-colors hover:bg-[#163b24] disabled:opacity-50"
                                                     aria-label={`Remove ${item.product?.name}`}
                                                 >
                                                     <Trash2 size={15} />
@@ -390,18 +392,20 @@ export default function CustomerCart() {
 
                     {/* Order Summary panel */}
                     <div className="w-full shrink-0 lg:w-80 xl:w-96">
-                        <div className="rounded-2xl border border-[#def0e2] bg-white p-6 shadow-sm">
-                            <h2 className="text-xl font-bold text-[#163b24]">Order Summary</h2>
+                        <div className="rounded-2xl border border-[#def0e2] bg-white p-4 shadow-sm sm:p-6">
+                            <h2 className="text-lg font-bold text-[#163b24] sm:text-xl">Order Summary</h2>
                             <div className="mt-5 space-y-3 text-sm text-[#647568]">
-                                <div className="flex justify-between">
-                                    <span>
+                                <div className="flex justify-between gap-3">
+                                    <span className="min-w-0 break-words">
                                         Subtotal ({selectedItems.length} {selectedItems.length === 1 ? 'item' : 'items'})
                                     </span>
-                                    <span className="font-medium text-[#163b24]">{formatPrice(subtotal)}</span>
+                                    <span className="shrink-0 font-medium whitespace-nowrap text-[#163b24] tabular-nums">
+                                        {formatPrice(subtotal)}
+                                    </span>
                                 </div>
-                                <div className="flex justify-between">
+                                <div className="flex justify-between gap-3">
                                     <span>Shipping</span>
-                                    <span className="text-xs text-[#647568]">At checkout</span>
+                                    <span className="shrink-0 text-xs whitespace-nowrap text-[#647568]">At checkout</span>
                                 </div>
                                 <div className="border-t border-[#e6f7eb] pt-3">
                                     <p className="mb-2 font-semibold text-[#163b24]">Voucher</p>
@@ -435,16 +439,16 @@ export default function CustomerCart() {
                                     {voucherQuoteError && <p className="mt-2 text-xs text-[#b3413a]">{voucherQuoteError}</p>}
                                 </div>
                                 {discount > 0 && (
-                                    <div className="flex justify-between font-semibold text-[#1f7a42]">
-                                        <span>Voucher discount</span>
-                                        <span>-{formatPrice(discount)}</span>
+                                    <div className="flex justify-between gap-3 font-semibold text-[#1f7a42]">
+                                        <span className="min-w-0">Voucher discount</span>
+                                        <span className="shrink-0 whitespace-nowrap tabular-nums">-{formatPrice(discount)}</span>
                                     </div>
                                 )}
                             </div>
                             <div className="my-5 border-t border-[#e6f7eb]" />
-                            <div className="flex justify-between text-[15px] font-bold text-[#163b24]">
+                            <div className="flex justify-between gap-3 text-[15px] font-bold text-[#163b24]">
                                 <span>Total Cost</span>
-                                <span>{formatPrice(total)}</span>
+                                <span className="shrink-0 whitespace-nowrap tabular-nums">{formatPrice(total)}</span>
                             </div>
 
                             {/* Checkout */}
@@ -556,10 +560,12 @@ export default function CustomerCart() {
                                     <button
                                         onClick={openCheckout}
                                         disabled={!selectedItems.length || checkoutLoading || voucherQuoteLoading || Boolean(voucherQuoteError)}
-                                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1f7a42] py-3.5 text-sm font-bold text-white transition-colors hover:bg-[#163b24] disabled:cursor-not-allowed disabled:opacity-50"
+                                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1f7a42] px-3 py-3.5 text-xs leading-tight font-bold text-white transition-colors hover:bg-[#163b24] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
                                     >
-                                        {checkoutLoading ? 'Loading details…' : `Proceed to Checkout (${selectedItems.length})`}{' '}
-                                        <ArrowRight size={16} />
+                                        <span className="min-w-0 text-center">
+                                            {checkoutLoading ? 'Loading details…' : `Proceed to Checkout (${selectedItems.length})`}
+                                        </span>
+                                        <ArrowRight size={16} className="shrink-0" />
                                     </button>
                                 )}
                             </div>
