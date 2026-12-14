@@ -40,7 +40,7 @@ return [
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
-            'url' => rtrim(env('ASSET_URL', env('APP_URL')), '/').'/storage',
+            'url' => rtrim((string) env('ASSET_URL', env('APP_URL', '')), '/').'/storage',
             'visibility' => 'public',
             'throw' => false,
         ],
