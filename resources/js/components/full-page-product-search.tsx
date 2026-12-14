@@ -589,7 +589,7 @@ export default function FullPageProductSearch({
                         aria-controls="full-search-results"
                         aria-activedescendant={activeIndex >= 0 ? options[activeIndex]?.id : undefined}
                         className="full-search-input"
-                        placeholder="Search..."
+                        placeholder="Search...1"
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         onKeyDown={handleInputKeyDown}
@@ -745,7 +745,6 @@ export default function FullPageProductSearch({
                 <line x1="8" x2="8" y1="10" y2="14" />
                 <line x1="16" x2="16" y1="18" y2="22" />
             </svg>
-            {filterActive && <span className="full-search-filter-dot" />}
         </button>
     ) : null;
 

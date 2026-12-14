@@ -3,7 +3,7 @@
     --full-search-bg: #ffffff;
     --full-search-surface: #fbfdfb;
     --full-search-ink: #173b2a;
-    --full-search-muted: #647568;
+    --full-search-muted: #000000;
     --full-search-border: #dfeae2;
     --full-search-accent: var(--accent, #1f7a42);
     --full-search-accent-soft: var(--accent-soft, #e6f7eb);
@@ -14,13 +14,13 @@
 
 .dark .full-search-mount,
 .dark .full-search-panel {
-    --full-search-bg: #111a14;
-    --full-search-surface: #19251d;
-    --full-search-ink: #edf6ef;
-    --full-search-muted: #a4b5a8;
-    --full-search-border: #33493a;
-    --full-search-accent: #6dcc8c;
-    --full-search-accent-soft: #233d2c;
+    --full-search-bg: #ffffff;
+    --full-search-surface: #fefffe;
+    --full-search-ink: #000000;
+    --full-search-muted: #121312;
+    --full-search-border: #f7f7f7;
+    --full-search-accent: #069218;
+    --full-search-accent-soft: #e2e9e4;
 }
 
 .full-search-mount {
@@ -289,13 +289,13 @@
 .full-search-input {
     width: 100%;
     min-width: 0;
-    height: 40px;
+    height: 30px;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--full-search-ink);
     font: inherit;
-    font-size: clamp(1.15rem, 3vw, 1.65rem);
+    font-size: clamp(1rem, 3vw, 1rem);
 }
 
 .full-search-input::placeholder {
@@ -435,7 +435,7 @@
 .full-search-option mark {
     border-radius: 0.15rem;
     background: var(--full-search-accent-soft);
-    color: var(--full-search-accent);
+    color: black;
     font-weight: 800;
 }
 
