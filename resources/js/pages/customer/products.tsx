@@ -179,11 +179,16 @@ export default function CustomerProducts({
                 {/* ── Category chips ──────────────────────── */}
                 {!hasSmartSearch && (
                     <div className="chip-row">
-                        <button className={`chip${category === 'all' ? 'active' : ''}`} onClick={() => setCategory('all')}>
+                        <button className={`chip${category === 'all' ? ' active' : ''}`} onClick={() => setCategory('all')}>
                             All
                         </button>
                         {categories.map((cat) => (
-                            <button key={cat.id} className={`chip${category === cat.slug ? 'active' : ''}`} onClick={() => setCategory(cat.slug)}>
+                            <button
+                                key={cat.id}
+                                className={`chip${category === cat.slug ? ' active' : ''}`}
+                                onClick={() => setCategory(cat.slug)}
+                                title={cat.name}
+                            >
                                 {cat.name}
                             </button>
                         ))}

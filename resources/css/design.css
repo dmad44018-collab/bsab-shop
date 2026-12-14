@@ -272,12 +272,17 @@ input {
 
 .chip {
     flex-shrink: 0;
+    max-width: min(70vw, 240px);
+    overflow: hidden;
     padding: 9px 17px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
     background: var(--surface);
     color: var(--ink-soft);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    text-overflow: ellipsis;
     white-space: nowrap;
     transition:
         background 0.15s,
