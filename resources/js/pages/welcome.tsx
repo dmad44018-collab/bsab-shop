@@ -1,9 +1,9 @@
+import CustomerBottomNav from '@/components/customer-bottom-nav';
+import FullPageProductSearch from '@/components/full-page-product-search';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { api } from '@/lib/api';
 import { type SharedData } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { api } from '@/lib/api';
-import CustomerBottomNav from '@/components/customer-bottom-nav';
-import { ProductSearchAutocomplete } from '@/components/product-search-experience';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import {
     ArrowRight,
     Check,
@@ -15,7 +15,6 @@ import {
     Home,
     LogOut,
     Package,
-    Search,
     Settings,
     Shirt,
     ShoppingCart,
@@ -28,7 +27,7 @@ import {
     UserRound,
     X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type Category = { id: number; name: string; slug: string; image?: string | null; products_count: number };
 type Product = {
@@ -140,9 +139,20 @@ export default function Welcome({
     const [liked, setLiked] = useState<number[]>(() => products.filter((product) => product.is_favorited).map((product) => product.id));
     const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
     const [filterOpen, setFilterOpen] = useState(false);
-    const [searchFocused, setSearchFocused] = useState(false);
+    const [filterDialogMounted, setFilterDialogMounted] = useState(false);
     const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'rating'>('default');
     const [inStockOnly, setInStockOnly] = useState(false);
+    useEffect(() => {
+        if (filterOpen) {
+            setFilterDialogMounted(true);
+            return;
+        }
+        if (!filterDialogMounted) return;
+
+        const timeout = window.setTimeout(() => setFilterDialogMounted(false), 260);
+        return () => window.clearTimeout(timeout);
+    }, [filterOpen, filterDialogMounted]);
+
     const searchableText = (product: Product) =>
         [product.name, product.description, product.category?.name, product.shop?.name].filter(Boolean).join(' ').toLowerCase();
     const visibleProducts = useMemo(
@@ -208,36 +218,43 @@ export default function Welcome({
         router.post(route('customer.favorites.toggle', productId), {}, { preserveScroll: true });
     }
 
-    function openProducts() {
-        const query = search.trim();
-        router.get(route('customer.products'), query ? { q: query } : {}, { preserveState: false, viewTransition: true });
-    }
-
-    function submitSearch(event: React.FormEvent) {
-        event.preventDefault();
-        const query = search.trim();
-        if (query.length >= 2) {
+    function selectSearch(query: string) {
+        const term = query.trim();
+        if (!term) return;
+        if (term.length >= 2) {
             if (auth.user) {
-                void api.post('/customer/search-history', { query }).catch((error: unknown) => {
+                void api.post('/customer/search-history', { query: term }).catch((error: unknown) => {
                     console.error('Could not save product search history.', error);
                 });
             } else {
                 try {
                     const previous = JSON.parse(window.localStorage.getItem('bsabshop-search-history') || '[]');
                     const history = Array.isArray(previous) ? previous.filter((item): item is string => typeof item === 'string') : [];
-                    window.localStorage.setItem('bsabshop-search-history', JSON.stringify([query, ...history.filter((item) => item.toLowerCase() !== query.toLowerCase())].slice(0, 8)));
+                    window.localStorage.setItem(
+                        'bsabshop-search-history',
+                        JSON.stringify([term, ...history.filter((item) => item.toLowerCase() !== term.toLowerCase())].slice(0, 8)),
+                    );
                 } catch (error) {
                     console.error('Could not save local product search history.', error);
                 }
             }
         }
-        openProducts();
+        setSearch(term);
+        router.get(route('customer.products'), { q: term }, { preserveState: false, viewTransition: true });
     }
 
-    function selectSearchSuggestion(term: string) {
-        setSearch(term);
-        setSearchFocused(false);
-        router.get(route('customer.products'), { q: term }, { preserveState: false, viewTransition: true });
+    function selectFullPageSearch(selection: { type: 'query' | 'category'; value: string }) {
+        if (selection.type === 'query') {
+            selectSearch(selection.value);
+            return;
+        }
+        setSearch('');
+        setActiveCategory(selection.value);
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.setTimeout(
+            () => document.getElementById('products')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' }),
+            reducedMotion ? 0 : 450,
+        );
     }
 
     return (
@@ -245,27 +262,31 @@ export default function Welcome({
             <Head title={`${brandName} Marketplace - Best Picks, Best Prices`} />
             <div className="marketplace-page min-h-screen bg-[#f7fbf7] text-[#173b2a] antialiased">
                 <header className="border-b border-[#e5eee7] bg-white">
-                    <div className="mx-auto flex w-full max-w-110 flex-wrap items-center gap-3 px-4 py-3 min-[430px]:max-[640px]:max-w-full min-[430px]:max-[640px]:gap-2 min-[430px]:max-[640px]:px-3 min-[430px]:max-[640px]:py-2.5 sm:max-w-195 sm:px-5 lg:max-w-7xl lg:flex-nowrap lg:gap-5 lg:px-8">
+                    <div className="mx-auto flex w-full max-w-110 flex-nowrap items-center gap-2 px-3 py-2.5 max-[640px]:flex-wrap sm:max-w-195 sm:px-5 lg:max-w-7xl lg:gap-5 lg:px-8">
                         <Sheet open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
                             <SheetTrigger asChild>
                                 <button
                                     type="button"
-                                    className="flex shrink-0 items-center gap-2 text-left min-[430px]:max-[640px]:gap-1.5 min-[430px]:max-[640px]:min-w-0 lg:hidden"
+                                    className="flex shrink-0 items-center gap-2 text-left min-[430px]:max-[640px]:min-w-0 min-[430px]:max-[640px]:gap-1.5 max-[640px]:order-1 lg:hidden"
                                     aria-label={`Open ${brandName} navigation`}
                                 >
                                     {logoPath ? (
-                                        <img src={logoPath} alt={brandName} className="h-9 w-9 rounded-full object-cover min-[430px]:max-[640px]:h-8 min-[430px]:max-[640px]:w-8" />
+                                        <img
+                                            src={logoPath}
+                                            alt={brandName}
+                                            className="h-9 w-9 rounded-full object-cover min-[430px]:max-[640px]:h-8 min-[430px]:max-[640px]:w-8"
+                                        />
                                     ) : (
                                         <span className="flex h-9 w-9 items-center justify-center rounded-full text-[#25804a] min-[430px]:max-[640px]:h-8 min-[430px]:max-[640px]:w-8">
                                             <Sparkles size={18} />
                                         </span>
                                     )}
-                                    <span className="font-display text-xl font-bold text-[#145c3d] min-[430px]:max-[640px]:text-lg">{brandName}</span>
+                                    <span className="font-display text-xl font-bold text-[#145c3d] min-[430px]:max-[640px]:text-lg max-[430px]:hidden">{brandName}</span>
                                 </button>
                             </SheetTrigger>
                             <SheetContent side="left" className="flex w-80 max-w-[85vw] flex-col bg-white p-0 lg:hidden">
                                 <SheetHeader className="border-b border-[#e5eee7] px-5 py-4 text-left">
-                                    <SheetTitle className="flex items-center gap-2 font-display text-lg font-bold text-[#145c3d]">
+                                    <SheetTitle className="font-display flex items-center gap-2 text-lg font-bold text-[#145c3d]">
                                         {logoPath ? (
                                             <img src={logoPath} alt="" className="h-9 w-9 rounded-full object-cover" />
                                         ) : (
@@ -328,11 +349,7 @@ export default function Welcome({
                                 </nav>
                             </SheetContent>
                         </Sheet>
-                        <Link
-                            href={route('home')}
-                            className="hidden shrink-0 items-center gap-2 lg:flex"
-                            aria-label={`${brandName} home`}
-                        >
+                        <Link href={route('home')} className="hidden shrink-0 items-center gap-2 lg:flex" aria-label={`${brandName} home`}>
                             {logoPath ? (
                                 <img src={logoPath} alt={brandName} className="h-9 w-9 rounded-full object-cover" />
                             ) : (
@@ -368,55 +385,23 @@ export default function Welcome({
                                 <Heart size={15} /> Favorites
                             </Link>
                         </nav>
-                        <form
-                            onSubmit={submitSearch}
-                            onBlur={(event) => {
-                                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                                    window.setTimeout(() => setSearchFocused(false), 120);
-                                }
-                            }}
-                            className="relative order-2 flex w-full items-center gap-2 rounded-full border border-[#dfeae2] bg-[#fbfdfb] px-3.5 py-2.5 focus-within:border-[#2c9350] focus-within:ring-4 focus-within:ring-[#e6f7eb] min-[430px]:max-[640px]:order-2 min-[430px]:max-[640px]:px-2.5 min-[430px]:max-[640px]:py-2 sm:order-1 sm:w-auto sm:max-w-130 sm:flex-1 lg:order-2 lg:mx-0 lg:my-0 lg:max-w-155"
-                        >
-                            <button type="submit" aria-label="Search products" className="shrink-0 text-[#647568] transition hover:text-[#1f7a42] min-[430px]:max-[640px]:hidden">
-                                <Search size={16} />
-                            </button>
-                            <input
-                                value={search}
-                                onChange={(event) => setSearch(event.target.value)}
-                                onFocus={() => setSearchFocused(true)}
-                                placeholder="Search for products, brands and more..."
-                                aria-label="Search products"
-                                className="w-full cursor-pointer bg-transparent text-sm outline-none placeholder:text-[#5c6e63] min-[430px]:max-[640px]:text-xs"
-                            />
-                            {search && (
-                                <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="text-[#5c6e63] hover:text-[#173b2a]">
-                                    <X size={15} />
-                                </button>
-                            )}
-                            <ProductSearchAutocomplete
-                                query={search}
-                                open={searchFocused}
-                                authenticated={Boolean(auth.user)}
-                                onSelect={selectSearchSuggestion}
-                            />
-                            {/* Universal filter icon - mobile size only */}
-                            <button
-                                type="button"
-                                onClick={() => setFilterOpen(true)}
-                                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:hidden"
-                                aria-label="Open filter options"
-                                title="Filter products"
-                            >
-                                <SlidersHorizontal size={17} strokeWidth={2.2} />
-                                {(sortBy !== 'default' || inStockOnly || activeCategory !== 'all') && (
-                                    <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-[#1f7a42] ring-2 ring-white" />
-                                )}
-                            </button>
-                        </form>
-                        <div className="order-1 ml-auto flex items-center justify-end gap-2 min-[430px]:max-[640px]:mr-0 min-[430px]:max-[640px]:gap-1.5 sm:order-2 sm:ml-5 lg:hidden">
+                        <FullPageProductSearch
+                            products={products}
+                            categories={categories}
+                            query={search}
+                            appearance="products"
+                            triggerLabel="Search for products, brands, and more..."
+                            onSelect={selectFullPageSearch}
+                            onFilter={() => setFilterOpen(true)}
+                            filterActive={sortBy !== 'default' || inStockOnly || activeCategory !== 'all'}
+                            filterLabel="Open filter options"
+                            filterClassName="is-product-filter"
+                            className="relative min-w-0 flex-1 max-[640px]:order-3 max-[640px]:basis-full"
+                        />
+                        <div className="flex shrink-0 items-center justify-end gap-1.5 max-[640px]:order-2 max-[640px]:ml-auto sm:ml-5 lg:hidden">
                             <Link
                                 href={route('customer.cart')}
-                                className="relative flex h-10 w-10 items-center justify-center rounded-full bg-transparent text-[#1b4332] transition hover:bg-[#f5fcf7] min-[430px]:max-[640px]:h-9 min-[430px]:max-[640px]:w-9"
+                                className="relative flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-[#1b4332] transition hover:bg-[#f5fcf7]"
                                 aria-label={`Open cart, ${cartCount} items`}
                             >
                                 <ShoppingCart size={18} strokeWidth={2.2} />
@@ -429,21 +414,21 @@ export default function Welcome({
 
                             {auth.user ? (
                                 <Link
-                                        href={route('customer.profile')}
-                                        className="flex h-10 w-10 items-center justify-center rounded-full bg-transparent text-[#1b4332] transition hover:bg-[#f5fcf7] min-[430px]:max-[640px]:h-9 min-[430px]:max-[640px]:w-9"
-                                        aria-label="Open profile"
-                                    >
-                                        <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-[#52b788] text-[10px] font-bold text-[#1b4332] min-[430px]:max-[640px]:h-7 min-[430px]:max-[640px]:w-7">
-                                            {avatarUrl(auth.user.avatar) ? (
-                                                <img
-                                                    src={avatarUrl(auth.user.avatar) as string}
-                                                    alt={auth.user.name}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                            ) : (
-                                                auth.user.name.slice(0, 2).toUpperCase()
-                                            )}
-                                        </span>
+                                    href={route('customer.profile')}
+                                    className="flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-[#1b4332] transition hover:bg-[#f5fcf7]"
+                                    aria-label="Open profile"
+                                >
+                                    <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-[#52b788] text-[10px] font-bold text-[#1b4332] min-[430px]:max-[640px]:h-7 min-[430px]:max-[640px]:w-7">
+                                        {avatarUrl(auth.user.avatar) ? (
+                                            <img
+                                                src={avatarUrl(auth.user.avatar) as string}
+                                                alt={auth.user.name}
+                                                className="h-full w-full object-cover"
+                                            />
+                                        ) : (
+                                            auth.user.name.slice(0, 2).toUpperCase()
+                                        )}
+                                    </span>
                                 </Link>
                             ) : (
                                 <Link
@@ -470,21 +455,21 @@ export default function Welcome({
                                         )}
                                     </Link>
                                     <Link
-                                            href={route('customer.profile')}
-                                            className="flex items-center gap-2 rounded-full bg-transparent px-2.5 py-1.5 text-[#1b4332] transition hover:bg-[#f5fcf7]"
-                                            aria-label="Open profile"
-                                        >
-                                            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-[#52b788] text-[10px] font-bold text-[#1b4332]">
-                                                {avatarUrl(auth.user.avatar) ? (
-                                                    <img
-                                                        src={avatarUrl(auth.user.avatar) as string}
-                                                        alt={auth.user.name}
-                                                        className="h-full w-full object-cover"
-                                                    />
-                                                ) : (
-                                                    auth.user.name.slice(0, 2).toUpperCase()
-                                                )}
-                                            </span>
+                                        href={route('customer.profile')}
+                                        className="flex items-center gap-2 rounded-full bg-transparent px-2.5 py-1.5 text-[#1b4332] transition hover:bg-[#f5fcf7]"
+                                        aria-label="Open profile"
+                                    >
+                                        <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-[#52b788] text-[10px] font-bold text-[#1b4332]">
+                                            {avatarUrl(auth.user.avatar) ? (
+                                                <img
+                                                    src={avatarUrl(auth.user.avatar) as string}
+                                                    alt={auth.user.name}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                            ) : (
+                                                auth.user.name.slice(0, 2).toUpperCase()
+                                            )}
+                                        </span>
                                     </Link>
                                 </>
                             ) : (
@@ -500,7 +485,7 @@ export default function Welcome({
                 </header>
                 <main className="mx-auto flex max-w-310 flex-col px-5 pb-24 sm:px-8 md:pb-12">
                     <nav
-                        className="order-2 -mx-5 mt-0 flex scrollbar-none gap-3 overflow-x-auto rounded-none border-0 bg-white px-4 py-3 shadow-[0_4px_16px_rgba(38,104,63,0.04)] [&::-webkit-scrollbar]:hidden sm:-mx-8 lg:mx-0 lg:mt-3 lg:rounded-2xl lg:border lg:border-[#e3eee6]"
+                        className="order-2 -mx-5 mt-0 flex scrollbar-none gap-3 overflow-x-auto rounded-none border-0 bg-white px-4 py-3 shadow-[0_4px_16px_rgba(38,104,63,0.04)] sm:-mx-8 lg:mx-0 lg:mt-3 lg:rounded-2xl lg:border lg:border-[#e3eee6] [&::-webkit-scrollbar]:hidden"
                         aria-label="Product categories"
                     >
                         <button
@@ -650,7 +635,10 @@ export default function Welcome({
                                                 </span>
                                                 <h3 className="mt-1 line-clamp-2 text-xs font-semibold">{product.name}</h3>
                                                 <div className="mt-2 flex items-center gap-1 text-[10px] text-[#5c6e63]">
-                                                    <span className="flex text-[#f3b33d]" aria-label={`${product.average_rating.toFixed(1)} out of 5 stars`}>
+                                                    <span
+                                                        className="flex text-[#f3b33d]"
+                                                        aria-label={`${product.average_rating.toFixed(1)} out of 5 stars`}
+                                                    >
                                                         {Array.from({ length: 5 }, (_, index) => (
                                                             <Star
                                                                 key={index}
@@ -666,9 +654,13 @@ export default function Welcome({
                                                 <div className="mt-auto pt-3">
                                                     <div className="font-display mb-2 text-sm font-bold text-[#16804a]">
                                                         ₱{Number(price).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                                                        <span className="ml-1 text-[10px] font-medium text-[#789184]">/{product.selling_unit || 'pc'}</span>
+                                                        <span className="ml-1 text-[10px] font-medium text-[#789184]">
+                                                            /{product.selling_unit || 'pc'}
+                                                        </span>
                                                     </div>
-                                                    <p className={`text-[10px] font-medium ${product.is_out_of_stock ? 'text-[#b45b4d]' : 'text-[#789184]'}`}>
+                                                    <p
+                                                        className={`text-[10px] font-medium ${product.is_out_of_stock ? 'text-[#b45b4d]' : 'text-[#789184]'}`}
+                                                    >
                                                         {product.is_out_of_stock ? 'Out of stock' : `${product.available_stock} available`}
                                                     </p>
                                                 </div>
@@ -801,7 +793,13 @@ export default function Welcome({
                                     {(footerLinks?.quick_links ?? []).map((item, index) => {
                                         const href = !auth.user && item.href.startsWith('/customer/') ? route('login') : item.href;
                                         return /^https?:\/\//i.test(href) ? (
-                                            <a key={`${item.label}-${index}`} href={href} target="_blank" rel="noreferrer" className="hover:text-[#1f7a42]">
+                                            <a
+                                                key={`${item.label}-${index}`}
+                                                href={href}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="hover:text-[#1f7a42]"
+                                            >
                                                 {item.label}
                                             </a>
                                         ) : (
@@ -817,7 +815,13 @@ export default function Welcome({
                                 <div className="mt-2 grid gap-1.5 text-[10px]">
                                     {(footerLinks?.customer_care ?? []).map((item, index) =>
                                         /^https?:\/\//i.test(item.href) ? (
-                                            <a key={`${item.label}-${index}`} href={item.href} target="_blank" rel="noreferrer" className="hover:text-[#1f7a42]">
+                                            <a
+                                                key={`${item.label}-${index}`}
+                                                href={item.href}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="hover:text-[#1f7a42]"
+                                            >
                                                 {item.label}
                                             </a>
                                         ) : (
@@ -833,7 +837,13 @@ export default function Welcome({
                                 <div className="mt-2 grid gap-1.5 text-[10px]">
                                     {(footerLinks?.about ?? []).map((item, index) =>
                                         /^https?:\/\//i.test(item.href) ? (
-                                            <a key={`${item.label}-${index}`} href={item.href} target="_blank" rel="noreferrer" className="hover:text-[#1f7a42]">
+                                            <a
+                                                key={`${item.label}-${index}`}
+                                                href={item.href}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="hover:text-[#1f7a42]"
+                                            >
                                                 {item.label}
                                             </a>
                                         ) : (
@@ -846,7 +856,9 @@ export default function Welcome({
                             </div>
                             <div>
                                 <p className="font-bold text-[#315947]">{siteSettings.footer_install_title || 'Install BSAB-SHOP'}</p>
-                                <p className="mt-1 text-[10px]">{siteSettings.footer_install_text || 'Add our app to your device for quick access.'}</p>
+                                <p className="mt-1 text-[10px]">
+                                    {siteSettings.footer_install_text || 'Add our app to your device for quick access.'}
+                                </p>
                                 <button
                                     type="button"
                                     onClick={() => window.dispatchEvent(new Event('bsabshop:request-install'))}
@@ -860,14 +872,18 @@ export default function Welcome({
                 </main>
                 <CustomerBottomNav />
 
-                {/* ── Mobile Universal Filter Modal ── */}
-                {filterOpen && (
+                {/* ── Universal Filter Drawer ── */}
+                {filterDialogMounted && (
                     <div
-                        className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs sm:hidden"
+                        aria-hidden={!filterOpen}
+                        className={`marketplace-filter-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs sm:items-stretch sm:justify-end ${filterOpen ? '' : 'pointer-events-none'}`}
+                        data-open={filterOpen}
                         onClick={() => setFilterOpen(false)}
                     >
                         <div
-                            className="w-full max-h-[85vh] overflow-y-auto rounded-t-3xl border-t border-[#def0e2] bg-white p-5 shadow-2xl transition-all"
+                            aria-hidden={!filterOpen}
+                            className="marketplace-filter-panel max-h-[85vh] w-full overflow-y-auto rounded-t-3xl border-t border-[#def0e2] bg-white p-5 shadow-2xl sm:h-full sm:max-h-full sm:max-w-md sm:rounded-l-2xl sm:rounded-t-none sm:border-l sm:border-t-0 sm:p-6"
+                            data-open={filterOpen}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="flex items-center justify-between border-b border-[#e5eee7] pb-3">
@@ -890,7 +906,7 @@ export default function Welcome({
                             <div className="space-y-4 py-4 text-xs">
                                 {/* Sort Section */}
                                 <div>
-                                    <span className="block font-bold text-[#184c35] mb-2">Sort by</span>
+                                    <span className="mb-2 block font-bold text-[#184c35]">Sort by</span>
                                     <div className="grid grid-cols-2 gap-2">
                                         {[
                                             { id: 'default', label: 'Featured / Best' },
@@ -917,8 +933,8 @@ export default function Welcome({
 
                                 {/* Stock Availability */}
                                 <div>
-                                    <span className="block font-bold text-[#184c35] mb-2">Availability</span>
-                                    <label className="flex items-center justify-between rounded-xl border border-[#dfeae2] bg-[#fbfdfb] p-3 text-xs font-semibold text-[#184c35] cursor-pointer">
+                                    <span className="mb-2 block font-bold text-[#184c35]">Availability</span>
+                                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#dfeae2] bg-[#fbfdfb] p-3 text-xs font-semibold text-[#184c35]">
                                         <span>In stock items only</span>
                                         <input
                                             type="checkbox"
@@ -931,8 +947,8 @@ export default function Welcome({
 
                                 {/* Category Section */}
                                 <div>
-                                    <span className="block font-bold text-[#184c35] mb-2">Category</span>
-                                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                    <span className="mb-2 block font-bold text-[#184c35]">Category</span>
+                                    <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
                                         <button
                                             type="button"
                                             onClick={() => setActiveCategory('all')}
@@ -963,7 +979,7 @@ export default function Welcome({
                             </div>
 
                             {/* Actions */}
-                            <div className="flex items-center gap-2 pt-2 border-t border-[#e5eee7]">
+                            <div className="flex items-center gap-2 border-t border-[#e5eee7] pt-2">
                                 <button
                                     type="button"
                                     onClick={() => {

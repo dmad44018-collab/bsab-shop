@@ -1,11 +1,12 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Check, ChevronLeft, Grid2X2, Heart, Home, Search, ShoppingCart, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { Check, ChevronLeft, Grid2X2, Heart, Home, ShoppingCart, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import FullPageProductSearch from '@/components/full-page-product-search';
+import ProductSearchExperience from '@/components/product-search-experience';
+import { api } from '@/lib/api';
 import '../../../css/design.css';
 import ProductCard from '../../components/ProductCard';
-import { api } from '@/lib/api';
-import ProductSearchExperience, { ProductSearchAutocomplete } from '@/components/product-search-experience';
 
 /* ─── Types ─────────────────────────────────────────────── */
 type Category = { id: number; name: string; slug: string };
@@ -45,8 +46,19 @@ export default function CustomerProducts({
     const [sortBy, setSortBy] = useState<'latest' | 'price-asc' | 'price-desc' | 'rating'>('latest');
     const [inStockOnly, setInStockOnly] = useState(false);
     const [filterOpen, setFilterOpen] = useState(false);
+    const [filterDialogMounted, setFilterDialogMounted] = useState(false);
     const [smartFiltersOpen, setSmartFiltersOpen] = useState(false);
-    const [searchFocused, setSearchFocused] = useState(false);
+
+    useEffect(() => {
+        if (filterOpen) {
+            setFilterDialogMounted(true);
+            return;
+        }
+        if (!filterDialogMounted) return;
+
+        const timeout = window.setTimeout(() => setFilterDialogMounted(false), 260);
+        return () => window.clearTimeout(timeout);
+    }, [filterOpen, filterDialogMounted]);
 
     function toggleFavorite(productId: number) {
         if (!auth?.user) {
@@ -68,7 +80,8 @@ export default function CustomerProducts({
             return matchCategory && matchSearch && matchStock;
         });
         if (sortBy === 'price-asc') result = [...result].sort((a, b) => Number(a.sale_price ?? a.base_price) - Number(b.sale_price ?? b.base_price));
-        else if (sortBy === 'price-desc') result = [...result].sort((a, b) => Number(b.sale_price ?? b.base_price) - Number(a.sale_price ?? a.base_price));
+        else if (sortBy === 'price-desc')
+            result = [...result].sort((a, b) => Number(b.sale_price ?? b.base_price) - Number(a.sale_price ?? a.base_price));
         else if (sortBy === 'rating') result = [...result].sort((a, b) => (b.average_rating ?? 0) - (a.average_rating ?? 0));
         return result;
     }, [products, search, category, sortBy, inStockOnly]);
@@ -91,22 +104,13 @@ export default function CustomerProducts({
         try {
             const previous = JSON.parse(window.localStorage.getItem('bsabshop-search-history') || '[]');
             const history = Array.isArray(previous) ? previous.filter((item): item is string => typeof item === 'string') : [];
-            window.localStorage.setItem('bsabshop-search-history', JSON.stringify([term.trim(), ...history.filter((item) => item.toLowerCase() !== term.trim().toLowerCase())].slice(0, 8)));
+            window.localStorage.setItem(
+                'bsabshop-search-history',
+                JSON.stringify([term.trim(), ...history.filter((item) => item.toLowerCase() !== term.trim().toLowerCase())].slice(0, 8)),
+            );
         } catch (error) {
             console.error('Could not save local product search history.', error);
         }
-    }
-
-    function submitSearch(event: React.FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        saveSearch(search);
-        setSearchFocused(false);
-    }
-
-    function selectSearchTerm(term: string) {
-        setSearch(term);
-        saveSearch(term);
-        setSearchFocused(false);
     }
 
     return (
@@ -120,77 +124,48 @@ export default function CustomerProducts({
                         <ChevronLeft size={20} />
                     </a>
 
-                    <form
-                        onSubmit={submitSearch}
-                        onBlur={(event) => {
-                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                                window.setTimeout(() => setSearchFocused(false), 120);
+                    <FullPageProductSearch
+                        products={products}
+                        categories={categories}
+                        query={search}
+                        appearance="products"
+                        triggerLabel="Search for products, brands, and more..."
+                        onSelect={(selection) => {
+                            if (selection.type === 'query') {
+                                setSearch(selection.value);
+                                saveSearch(selection.value);
+                            } else {
+                                setCategory(selection.value);
+                                setSearch('');
                             }
                         }}
-                        className="search-pill relative"
-                    >
-                        <button type="submit" className="shrink-0 text-[#647568]" aria-label="Search products"><Search size={16} /></button>
-                        <input
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            onFocus={() => setSearchFocused(true)}
-                            placeholder="Search products, vendors…"
-                            aria-label="Search products"
-                        />
-                        {search && (
-                            <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="text-[#5c6e63] hover:text-[#173b2a]">
-                                <X size={15} />
-                            </button>
-                        )}
-                        {hasSmartSearch ? (
-                            <button
-                                type="button"
-                                onClick={() => setSmartFiltersOpen((open) => !open)}
-                                aria-label={smartFiltersOpen ? 'Close filter options' : 'Open filter options'}
-                                aria-expanded={smartFiltersOpen}
-                                aria-controls="smart-search-filter-panel"
-                                title="Filter products"
-                                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:h-9 sm:w-9"
-                            >
-                                <SlidersHorizontal size={17} className="sm:size-5" strokeWidth={2.2} />
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={() => setFilterOpen(true)}
-                                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#1b4332] transition hover:bg-[#eaf4ed] hover:text-[#1f7a42] active:scale-95 sm:hidden"
-                                aria-label="Open filter options"
-                                title="Filter & sort products"
-                            >
-                                <SlidersHorizontal size={17} strokeWidth={2.2} />
-                                {hasActiveFilters && (
-                                    <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-[#1f7a42] ring-2 ring-white" />
-                                )}
-                            </button>
-                        )}
-                        <ProductSearchAutocomplete
-                            query={search}
-                            open={searchFocused && search.trim().length < 2}
-                            authenticated={Boolean(auth?.user)}
-                            onSelect={selectSearchTerm}
-                        />
-                    </form>
+                        onFilter={() => {
+                            if (hasSmartSearch) setSmartFiltersOpen((open) => !open);
+                            else setFilterOpen(true);
+                        }}
+                        filterActive={hasSmartSearch ? smartFiltersOpen : hasActiveFilters}
+                        filterLabel={hasSmartSearch ? (smartFiltersOpen ? 'Close filter options' : 'Open filter options') : 'Open filter options'}
+                        filterExpanded={hasSmartSearch ? smartFiltersOpen : undefined}
+                        filterControls={hasSmartSearch ? 'smart-search-filter-panel' : undefined}
+                        filterClassName="is-product-filter"
+                        className="relative min-w-0 flex-1"
+                    />
 
-                    <Link href="/customer/cart" className="relative icon-btn accent" aria-label={`Cart, ${cartCount} items`}>
+                    <Link href="/customer/cart" className="icon-btn accent relative" aria-label={`Cart, ${cartCount} items`}>
                         <ShoppingCart size={20} />
-                        {cartCount > 0 && (
-                            <span className="cart-badge">{cartCount > 99 ? '99+' : cartCount}</span>
-                        )}
+                        {cartCount > 0 && <span className="cart-badge">{cartCount > 99 ? '99+' : cartCount}</span>}
                     </Link>
                 </div>
 
                 {/* ── Title row ───────────────────────────── */}
-                {!hasSmartSearch && <div className="title-row">
-                    <div className="title-group">
-                        <h1>Fresh Arrivals</h1>
-                        <span className="count-badge">{filteredProducts.length}</span>
+                {!hasSmartSearch && (
+                    <div className="title-row">
+                        <div className="title-group">
+                            <h1>Fresh Arrivals</h1>
+                            <span className="count-badge">{filteredProducts.length}</span>
+                        </div>
                     </div>
-                </div>}
+                )}
 
                 <ProductSearchExperience
                     query={search}
@@ -202,36 +177,40 @@ export default function CustomerProducts({
                 />
 
                 {/* ── Category chips ──────────────────────── */}
-                {!hasSmartSearch && <div className="chip-row">
-                    <button className={`chip${category === 'all' ? 'active' : ''}`} onClick={() => setCategory('all')}>
-                        All
-                    </button>
-                    {categories.map((cat) => (
-                        <button key={cat.id} className={`chip${category === cat.slug ? 'active' : ''}`} onClick={() => setCategory(cat.slug)}>
-                            {cat.name}
+                {!hasSmartSearch && (
+                    <div className="chip-row">
+                        <button className={`chip${category === 'all' ? 'active' : ''}`} onClick={() => setCategory('all')}>
+                            All
                         </button>
-                    ))}
-                </div>}
+                        {categories.map((cat) => (
+                            <button key={cat.id} className={`chip${category === cat.slug ? 'active' : ''}`} onClick={() => setCategory(cat.slug)}>
+                                {cat.name}
+                            </button>
+                        ))}
+                    </div>
+                )}
 
                 {/* ── Product grid ────────────────────────── */}
-                {!hasSmartSearch && <div className="product-grid">
-                    {filteredProducts.length > 0 ? (
-                        filteredProducts.map((product) => {
-                            const liked = favorites.includes(product.id);
-                            return (
-                                <ProductCard
-                                    key={product.id}
-                                    product={product}
-                                    liked={liked}
-                                    onToggleFavorite={() => toggleFavorite(product.id)}
-                                    onOpenProduct={() => router.visit(route('products.show', product.uuid))}
-                                />
-                            );
-                        })
-                    ) : (
-                        <div className="empty-state">No products match your search.</div>
-                    )}
-                </div>}
+                {!hasSmartSearch && (
+                    <div className="product-grid">
+                        {filteredProducts.length > 0 ? (
+                            filteredProducts.map((product) => {
+                                const liked = favorites.includes(product.id);
+                                return (
+                                    <ProductCard
+                                        key={product.id}
+                                        product={product}
+                                        liked={liked}
+                                        onToggleFavorite={() => toggleFavorite(product.id)}
+                                        onOpenProduct={() => router.visit(route('products.show', product.uuid))}
+                                    />
+                                );
+                            })
+                        ) : (
+                            <div className="empty-state">No products match your search.</div>
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* ── Bottom nav (mobile/tablet only) ────────── */}
@@ -248,7 +227,7 @@ export default function CustomerProducts({
                     <Heart size={22} />
                     <span>Favorites</span>
                 </Link>
-                <Link href="/customer/cart" className="relative bottom-nav-item">
+                <Link href="/customer/cart" className="bottom-nav-item relative">
                     <ShoppingCart size={22} />
                     <span>Cart</span>
                     {cartCount > 0 && (
@@ -263,14 +242,18 @@ export default function CustomerProducts({
                 </Link>
             </nav>
 
-            {/* ── Mobile Universal Filter Bottom Sheet ─── */}
-            {filterOpen && (
+            {/* ── Universal Filter Drawer ─── */}
+            {filterDialogMounted && (
                 <div
-                    className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs sm:hidden"
+                    aria-hidden={!filterOpen}
+                    className={`marketplace-filter-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs sm:items-stretch sm:justify-end ${filterOpen ? '' : 'pointer-events-none'}`}
+                    data-open={filterOpen}
                     onClick={() => setFilterOpen(false)}
                 >
                     <div
-                        className="w-full max-h-[85vh] overflow-y-auto rounded-t-3xl border-t border-[#def0e2] bg-white p-5 shadow-2xl"
+                        aria-hidden={!filterOpen}
+                        className="marketplace-filter-panel max-h-[85vh] w-full overflow-y-auto rounded-t-3xl border-t border-[#def0e2] bg-white p-5 shadow-2xl sm:h-full sm:max-h-full sm:max-w-md sm:rounded-l-2xl sm:rounded-t-none sm:border-l sm:border-t-0 sm:p-6"
+                        data-open={filterOpen}
                         onClick={(e) => e.stopPropagation()}
                     >
                         {/* Header */}
@@ -341,9 +324,7 @@ export default function CustomerProducts({
                                         type="button"
                                         onClick={() => setCategory('all')}
                                         className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                                            category === 'all'
-                                                ? 'bg-[#1f7a42] text-white'
-                                                : 'border border-[#dfeae2] bg-[#fbfdfb] text-[#5c6e63]'
+                                            category === 'all' ? 'bg-[#1f7a42] text-white' : 'border border-[#dfeae2] bg-[#fbfdfb] text-[#5c6e63]'
                                         }`}
                                     >
                                         All Categories
