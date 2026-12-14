@@ -1,6 +1,6 @@
 import '../css/app.css';
 
-import { createInertiaApp, router, usePage } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Echo from 'laravel-echo';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
@@ -67,51 +67,70 @@ function FaviconSync({ initialLogoPath }: { initialLogoPath?: string | null }) {
 }
 
 function ProductCatalogRealtime() {
-    const { url } = usePage();
-
     useEffect(() => {
-        const pathname = new URL(url, window.location.origin).pathname;
-        const isCatalogPage =
-            pathname === '/' ||
-            pathname === '/marketplace' ||
-            pathname === '/customer/products' ||
-            pathname.startsWith('/customer/categories/');
+        let echo: Echo | null = null;
+        let currentPath = '';
 
-        if (!isCatalogPage) {
-            return;
-        }
+        const updateSubscription = () => {
+            const pathname = window.location.pathname;
 
-        const key = window.reverbConfig?.key || import.meta.env.VITE_REVERB_APP_KEY;
-        const host = window.reverbConfig?.host || import.meta.env.VITE_REVERB_HOST;
+            if (pathname === currentPath) {
+                return;
+            }
 
-        if (!key || !host) {
-            return;
-        }
+            currentPath = pathname;
+            echo?.leave('public-catalog');
+            echo?.disconnect();
+            echo = null;
 
-        window.Pusher = Pusher;
+            const isCatalogPage =
+                pathname === '/' ||
+                pathname === '/marketplace' ||
+                pathname === '/customer/products' ||
+                pathname.startsWith('/customer/categories/');
 
-        const scheme = window.reverbConfig?.scheme || import.meta.env.VITE_REVERB_SCHEME;
-        const forceTLS = scheme === 'https';
-        const port = Number(window.reverbConfig?.port || import.meta.env.VITE_REVERB_PORT || (forceTLS ? '443' : '8080'));
-        const echo = new Echo({
-            broadcaster: 'reverb',
-            key,
-            wsHost: host,
-            wsPort: port,
-            wssPort: port,
-            forceTLS,
-            enabledTransports: forceTLS ? ['wss'] : ['ws', 'wss'],
-        });
+            if (!isCatalogPage) {
+                return;
+            }
 
-        echo.channel('public-catalog').listen('.catalog.updated', () => {
-            router.reload({ preserveScroll: true });
-        });
+            const key = window.reverbConfig?.key || import.meta.env.VITE_REVERB_APP_KEY;
+            const host = window.reverbConfig?.host || import.meta.env.VITE_REVERB_HOST;
+
+            if (!key || !host) {
+                return;
+            }
+
+            window.Pusher = Pusher;
+
+            const scheme = window.reverbConfig?.scheme || import.meta.env.VITE_REVERB_SCHEME;
+            const forceTLS = scheme === 'https';
+            const port = Number(
+                window.reverbConfig?.port || import.meta.env.VITE_REVERB_PORT || (forceTLS ? '443' : '8080'),
+            );
+            echo = new Echo({
+                broadcaster: 'reverb',
+                key,
+                wsHost: host,
+                wsPort: port,
+                wssPort: port,
+                forceTLS,
+                enabledTransports: forceTLS ? ['wss'] : ['ws', 'wss'],
+            });
+
+            echo.channel('public-catalog').listen('.catalog.updated', () => {
+                router.reload({ preserveScroll: true });
+            });
+        };
+
+        updateSubscription();
+        const removeListener = router.on('navigate', updateSubscription);
 
         return () => {
-            echo.leave('public-catalog');
-            echo.disconnect();
+            removeListener();
+            echo?.leave('public-catalog');
+            echo?.disconnect();
         };
-    }, [url]);
+    }, []);
 
     return null;
 }
